@@ -15,7 +15,7 @@ from lark import Token as LarkToken
 from lark.exceptions import UnexpectedInput, VisitError
 from lark.lexer import Lexer
 
-from .assembly import InvalidMatchSpec, MatchSpec, build_matchspec
+from .assembly import InvalidMatchSpec, MatchSpec
 from .matchspec import (
     CHANNEL_SEP,
     COMMA,
@@ -26,10 +26,9 @@ from .matchspec import (
     Token,
     tokenize,
 )
+from .tree_actions import CHANNEL, MatchSpecActions
 
 GRAMMAR_FILE = os.path.join(os.path.dirname(__file__), "matchspec.lark")
-
-CHANNEL = "CHANNEL"
 
 OP_TERMINALS = {
     "=": "OP_EQ",
@@ -157,105 +156,11 @@ class MatchSpecLexer(Lexer):
             yield _to_lark_token(token, data)
 
 
-class MatchSpecTransformer(Transformer):
+class MatchSpecTransformer(MatchSpecActions, Transformer):
     """Turn a parse tree into a MatchSpec by way of the shared assembly."""
 
     def __init__(self, source: str) -> None:
         self.source = source
-
-    def matchspec(self, children: list) -> MatchSpec:
-        channel: str | None = None
-        package: tuple[str, str | None, str | None, bool] | None = None
-        bracket_items: list[tuple[str, str]] = []
-        for child in children:
-            if isinstance(child, LarkToken) and child.type == CHANNEL:
-                channel = str(child)
-            elif isinstance(child, tuple):
-                package = child
-            elif isinstance(child, list):
-                bracket_items = child
-        assert package is not None
-        name, version, build, fuzzy_version = package
-        return build_matchspec(
-            channel,
-            name,
-            version,
-            build,
-            bracket_items,
-            fuzzy_version=fuzzy_version,
-            source=self.source,
-        )
-
-    def package(self, children: list) -> tuple[str, str | None, str | None, bool]:
-        name = str(children[0])
-        version, build, fuzzy_version = children[1]
-        return name, version, build, fuzzy_version
-
-    def fuzzy_version(self, children: list) -> tuple[str, str | None, bool]:
-        return str(children[1]), children[2], True
-
-    def spaced_version(self, children: list) -> tuple[str | None, str | None, bool]:
-        version, build = children[1]
-        return version, build, False
-
-    def operator_version(self, children: list) -> tuple[str, str | None, bool]:
-        version = str(children[0]) + "".join(str(child) for child in children[1:-1])
-        return version, children[-1], False
-
-    def direct_version(self, children: list) -> tuple[str, str | None, bool]:
-        return children[0]
-
-    def absent_version(self, children: list) -> tuple[None, None, bool]:
-        return None, None, False
-
-    def version_tail(self, children: list) -> tuple[str | None, str | None]:
-        if not children:
-            return None, None
-        return str(children[0]), children[1]
-
-    def version_field(self, children: list) -> str:
-        return "".join(str(child) for child in children)
-
-    def version_start(self, children: list) -> str:
-        return str(children[0])
-
-    def eq_build(self, children: list) -> str:
-        return str(children[1])
-
-    def ws_build(self, children: list) -> str | None:
-        return children[1]
-
-    def no_build(self, children: list) -> None:
-        return None
-
-    def build_tail(self, children: list) -> str | None:
-        if not children:
-            return None
-        return str(children[0])
-
-    def build_field(self, children: list) -> str:
-        return "".join(str(child) for child in children)
-
-    def field_atom(self, children: list) -> str:
-        return str(children[0])
-
-    def brackets(self, children: list) -> list[tuple[str, str]]:
-        return [child for child in children if isinstance(child, tuple)]
-
-    def bracket_item(self, children: list) -> tuple[str, str]:
-        return str(children[0]), str(children[2])
-
-    def key(self, children: list) -> str:
-        return "".join(str(child) for child in children)
-
-    def key_atom(self, children: list) -> str:
-        return str(children[0])
-
-    def value(self, children: list) -> str:
-        return "".join(str(child) for child in children)
-
-    def value_atom(self, children: list) -> str:
-        return str(children[0])
 
 
 _parser_instance: Lark | None = None

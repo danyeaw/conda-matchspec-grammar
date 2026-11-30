@@ -1,19 +1,22 @@
 ## conda MatchSpec grammar
 
 [CEP 29](https://conda.org/learn/ceps/cep-0029) defines conda's
-MatchSpec syntax. This repository contains three parsers that share one
+MatchSpec syntax. This repository contains four parsers that share one
 normalization layer:
 
 - `conda_matchspec_grammar/matchspec.py`: a tokenizer and recursive-descent
   parser. It is the reference implementation.
 - `conda_matchspec_grammar/lark_parser.py`: a Lark front end that drives
   `conda_matchspec_grammar/matchspec.lark` in LALR mode through a custom lexer.
+- `conda_matchspec_grammar/pure_lark_parser.py`: a grammar-only Lark front end
+  that drives `conda_matchspec_grammar/matchspec_pure.lark` with Lark's
+  generated contextual lexer.
 - `conda_matchspec_grammar/regex_parser.py`: a regex-driven front end that
   extracts the same fields with compiled regular expressions.
 - `conda_matchspec_grammar/assembly.py`: the field validation, fuzzy `=`
-  promotion, channel/subdir split, and bracket promotion all three parsers use.
+  promotion, channel/subdir split, and bracket promotion all four parsers use.
 
-All three return the same `MatchSpec` named tuple. Version expressions stay
+All four return the same `MatchSpec` named tuple. Version expressions stay
 uninterpreted strings, and `[key=value]` pairs other than `channel`, `subdir`,
 `version`, and `build` stay in `brackets`.
 
@@ -75,7 +78,31 @@ the token stream before parsing:
   whitespace immediately before `[` is dropped.
 
 After parsing, `MatchSpecTransformer` joins the field atoms and passes the raw
-pieces to `assembly.build_matchspec()`.
+pieces to `assembly.build_matchspec()`. The shared actions live in
+`tree_actions.py`, which the pure front end also uses.
+
+### The pure LALR front end
+
+The pure front end uses `matchspec_pure.lark`, which declares every terminal.
+Lark builds both the LALR parser and its contextual lexer from that file, and no
+Python code rewrites the token stream. Three terminals do the work the hybrid
+lexer does in Python:
+
+- `COMMENT` absorbs the whitespace and text of a trailing `# ...` comment;
+- `TRAILING_WS` is anchored with `\Z`, so trailing whitespace is a distinct
+  token from the whitespace that introduces a version or a build;
+- `SEPARATOR` matches one whole run of spaces and/or commas inside brackets,
+  so the bracket rules stay LR(1) and avoid unbounded lookahead.
+
+The version and build rules consume whitespace before a bracket section, so
+there is no separate pass. After parsing, `PureMatchSpecTransformer` (unquoting
+quoted atoms) hands the raw pieces to the same `assembly.build_matchspec()` call
+as the other front ends.
+
+Channel atoms are limited to text, slashes, and quoted strings. The pure grammar
+rejects channels that contain operators or brackets, such as `a=1::pkg`, even
+though the handwritten parser accepts them. No such channel appears in the test
+pool.
 
 ### The regex front end
 
@@ -105,10 +132,11 @@ The other front ends expose the same function:
 
 ```python
 from conda_matchspec_grammar.lark_parser import parse_matchspec
+from conda_matchspec_grammar.pure_lark_parser import parse_matchspec
 from conda_matchspec_grammar.regex_parser import parse_matchspec
 ```
 
-All three raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid
+All four raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid
 input.
 
 ### Tests
@@ -118,10 +146,12 @@ so the benchmarks are not collected. The `tests/data` directory contains four
 lists of specs: those conda 25.7 accepts and rejects, plus cases the list's
 author thinks conda gets wrong in each direction. `tests/test_grammar_data.py`
 runs the handwritten parser against these lists, with known divergences as
-strict xfails. `tests/test_parity.py` runs all three parsers over the corpus and
+strict xfails. `tests/test_parity.py` runs all four parsers over the corpus and
 all four data files and requires identical accept/reject decisions and fields.
-`tests/test_lark_parser.py` covers the lexer, the LALR grammar, and error
-wrapping. `tests/test_regex_parser.py` covers the section scanners and the regex
+`tests/test_lark_parser.py` covers the hybrid lexer, the LALR grammar, and error
+wrapping. `tests/test_pure_lark_parser.py` covers the pure grammar's parser
+construction, whitespace significance, channels, and bracket separators.
+`tests/test_regex_parser.py` covers the section scanners and the regex
 front end.
 
 ### Benchmarks
@@ -141,7 +171,7 @@ pytest benchmarks -m benchmark --benchmark-only
 ```
 
 `--benchmark-only` skips the correctness guard, so run `pytest benchmarks` when
-you want the three-way comparison and the timings in one pass.
+you want the four-way comparison and the timings in one pass.
 
 Add `--benchmark-json=.benchmark/results.json` (ignored by git) to keep the raw
 results. The LALR entry includes a one-time grammar construction on first use. It
@@ -149,4 +179,8 @@ also does work the other front ends do not: the lexer rebuilds the token stream
 through four normalization passes, converts every token into a `lark.Token` with
 source positions, builds a parse tree, and then walks that tree again in
 `MatchSpecTransformer`. The grammar itself is a small part of the cost.
+
+The pure entry uses Lark's generated contextual lexer and a larger parse table
+than the hybrid grammar. It also builds a parse tree and walks it through
+`PureMatchSpecTransformer`.
 
