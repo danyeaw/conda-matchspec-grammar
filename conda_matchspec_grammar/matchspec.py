@@ -361,6 +361,11 @@ class Parser:
         return brackets
 
 
+def _parse_uncached(spec: str) -> MatchSpec:
+    """Parse a MatchSpec string without consulting the cache."""
+    return Parser(tokenize(spec), spec).parse()
+
+
 @lru_cache(maxsize=2048)
 def _parse_cached(
     spec: str,
@@ -372,7 +377,7 @@ def _parse_cached(
     str | None,
     tuple[tuple[str, str], ...],
 ]:
-    parsed = Parser(tokenize(spec), spec).parse()
+    parsed = _parse_uncached(spec)
     return (
         parsed.channel,
         parsed.subdir,

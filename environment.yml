@@ -6,3 +6,4 @@ dependencies:
   - conda 25.7.*
   - lark
   - mypy
+  - pytest-benchmark
