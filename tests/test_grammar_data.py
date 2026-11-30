@@ -1,15 +1,9 @@
-import re
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from conda_matchspec_grammar.matchspec import InvalidMatchSpec, parse_matchspec
-
-DATA_DIR = Path(__file__).parent / "data"
-
-ACCEPT_FILES = ("matchspec-xpass.txt", "matchspec-xfail-should-pass.txt")
-REJECT_FILES = ("matchspec-xfail.txt", "matchspec-xpass-should-fail.txt")
+from tests.spec_cases import ACCEPT_FILES, REJECT_FILES, load_specs
 
 SPACED_OP = "whitespace between a version operator and its version is not supported"
 BRACKET_OP = "bracket values with operators or unquoted spaces are not supported"
@@ -120,16 +114,6 @@ REJECT_KNOWN: dict[str, str] = {
     "** **": NAME,
     "** ** ****": NAME,
 }
-
-
-def load_specs(filename: str) -> list[str]:
-    specs = []
-    for line in (DATA_DIR / filename).read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        specs.append(re.sub(r"\s+#.*$", "", stripped))
-    return specs
 
 
 def build_params(filenames: tuple[str, ...], known: dict[str, str]) -> list[Any]:

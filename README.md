@@ -1,16 +1,19 @@
 ## conda MatchSpec grammar
 
 [CEP 29](https://conda.org/learn/ceps/cep-0029) defines conda's
-MatchSpec syntax. This repository contains a Lark grammar and a standalone
-recursive-descent parser:
+MatchSpec syntax. This repository contains two parsers that share one
+normalization layer:
 
-- `conda_matchspec_grammar/matchspec.lark`: a [Lark](https://github.com/lark-parser/lark)
-  grammar for MatchSpec strings and bracket fields.
 - `conda_matchspec_grammar/matchspec.py`: a tokenizer and recursive-descent
-  parser. It parses the channel/subdir group, positional
-  `name [version [build]]`, and trailing `[key=value, ...]` group into a
-  `MatchSpec` named tuple. It leaves version expressions as strings; handling
-  them with `VersionSpec` is out of scope.
+  parser. It is the reference implementation.
+- `conda_matchspec_grammar/lark_parser.py`: a Lark front end that drives
+  `conda_matchspec_grammar/matchspec.lark` in LALR mode through a custom lexer.
+- `conda_matchspec_grammar/assembly.py`: the field validation, fuzzy `=`
+  promotion, channel/subdir split, and bracket promotion both parsers use.
+
+Both return the same `MatchSpec` named tuple. Version expressions stay
+uninterpreted strings, and `[key=value]` pairs other than `channel`, `subdir`,
+`version`, and `build` stay in `brackets`.
 
 Whitespace separates fields, and `#` starts a comment. Bracket values can use
 single or double quotes.
@@ -40,17 +43,37 @@ quoted       -> "'" ... "'" | '"' ... '"'
 `channel` is a channel name, URL, or glob. `subdir` is a known subdir
 identifier or `*`.
 
-- Version expressions stay verbatim; the parser checks for balanced parentheses
+- Version expressions stay verbatim; the parsers check for balanced parentheses
   and incomplete trailing operators. `VersionSpec` interpretation is out of
   scope.
 - `name=1.0` becomes fuzzy equality with version `=1.0`, while
   `name=1.0=build` stays exact.
-- The parser promotes bracket `version`, `build`, `channel`, and `subdir` pairs
+- The parsers promote bracket `version`, `build`, `channel`, and `subdir` pairs
   to the named-tuple fields. Other pairs stay in `brackets`.
-- A build containing whitespace, `=`, `,`, `|`, `[`, `]`, `(`, or `)` is
-  rejected.
-- The parser caches immutable fields by input string, then returns a new
-  `MatchSpec` and `brackets` dict on each call.
+- A positional build containing whitespace, `=`, `,`, `|`, `[`, `]`, `(`, or
+  `)` is rejected. Builds promoted from brackets are not re-validated.
+- The handwritten parser caches immutable fields by input string, then returns a
+  new `MatchSpec` and `brackets` dict on each call.
+
+### The LALR front end
+
+`matchspec.lark` declares every terminal and is built with `parser="lalr"`. The
+terminals come from `MatchSpecLexer`, which wraps the same `tokenize()` the
+handwritten parser uses, so quoting, escapes, comments, and the `::` channel
+group behave the same in both parsers.
+
+The grammar keeps whitespace as a token because MatchSpec gives it meaning:
+`foo ==1.2.*` is accepted while `foo == 1.2.*` is not. The lexer also normalizes
+the token stream before parsing:
+
+- leading and trailing whitespace is dropped;
+- the token run before the first `::` becomes one `CHANNEL` token, with the same
+  whitespace rejections as the handwritten parser;
+- runs of commas and spaces between bracket items become a single `COMMA`, and
+  whitespace immediately before `[` is dropped.
+
+After parsing, `MatchSpecTransformer` joins the field atoms and passes the raw
+pieces to `assembly.build_matchspec()`.
 
 ### Usage
 
@@ -62,10 +85,20 @@ parse_matchspec("conda-forge/linux-64::numpy>=1.20,<2")
 #           version='>=1.20,<2', build=None, brackets={})
 ```
 
+The Lark front end exposes the same function:
+
+```python
+from conda_matchspec_grammar.lark_parser import parse_matchspec
+```
+
+Both raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid input.
+
 ### Tests
 
 Run the suite with `pytest`. The `tests/data` directory contains four lists of
 specs: those conda 25.7 accepts and rejects, plus cases the list's author thinks
 conda gets wrong in each direction. `tests/test_grammar_data.py` runs the
-handwritten parser against these lists. Known divergences are strict xfails, so
-pytest fails if one starts passing.
+handwritten parser against these lists, with known divergences as strict xfails.
+`tests/test_parity.py` runs both parsers over the corpus and all four data files
+and requires identical accept/reject decisions and fields. `tests/test_lark_parser.py`
+covers the lexer, the LALR grammar, and error wrapping.

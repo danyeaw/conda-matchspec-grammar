@@ -9,29 +9,26 @@ into a :class:`MatchSpec` named tuple. Version expressions are kept as
 uninterpreted strings so that ``VersionSpec`` handling stays out of scope.
 """
 
-import re
 from functools import lru_cache
 from typing import NamedTuple
 
+from .assembly import (
+    NAME_RE,
+    ONE_CHAR_OPS,
+    TWO_CHAR_OPS,
+    InvalidMatchSpec,
+    MatchSpec,
+    build_matchspec,
+)
+
 __all__ = ["InvalidMatchSpec", "MatchSpec", "Token", "parse_matchspec", "tokenize"]
-
-
-class InvalidMatchSpec(ValueError):
-    """Raised when a MatchSpec string does not follow the CEP 29 grammar."""
-
-
-class MatchSpec(NamedTuple):
-    channel: str | None
-    subdir: str | None
-    name: str
-    version: str | None
-    build: str | None
-    brackets: dict[str, str]
 
 
 class Token(NamedTuple):
     kind: str
     value: str
+    start: int = 0
+    end: int = 0
 
 
 CHANNEL_SEP = "CHANNEL_SEP"
@@ -57,36 +54,7 @@ STRUCTURAL = {
     "|": PIPE,
 }
 
-TWO_CHAR_OPS = ("==", "!=", "~=", "<=", ">=")
-ONE_CHAR_OPS = ("<", ">", "!", "~", "=")
-
 VERSION_START_OPS = TWO_CHAR_OPS + ("<", ">")
-
-NAME_RE = re.compile(r"^[A-Za-z0-9_.\-*]+$")
-BUILD_RE = re.compile(r"^[^\s,|\[\]()=]+$")
-
-KNOWN_SUBDIRS = {
-    "linux-32",
-    "linux-64",
-    "linux-aarch64",
-    "linux-armv6l",
-    "linux-armv7l",
-    "linux-ppc64",
-    "linux-ppc64le",
-    "linux-riscv64",
-    "linux-s390x",
-    "osx-64",
-    "osx-arm64",
-    "win-32",
-    "win-64",
-    "win-arm64",
-    "noarch",
-    "freebsd-64",
-    "zos-z",
-    "emscripten-wasm32",
-    "wasi-wasm32",
-    "*",
-}
 
 TEXT_STOP = set("#/[](),|<>!~='\" \t\r\n")
 
@@ -106,27 +74,27 @@ def tokenize(spec: str) -> list[Token]:
             start = i
             while i < size and spec[i].isspace():
                 i += 1
-            tokens.append(Token(WS, spec[start:i]))
+            tokens.append(Token(WS, spec[start:i], start, i))
             continue
 
         two = spec[i : i + 2]
         if two == "::":
-            tokens.append(Token(CHANNEL_SEP, two))
+            tokens.append(Token(CHANNEL_SEP, two, i, i + 2))
             i += 2
             continue
 
         if char in STRUCTURAL:
-            tokens.append(Token(STRUCTURAL[char], char))
+            tokens.append(Token(STRUCTURAL[char], char, i, i + 1))
             i += 1
             continue
 
         if two in TWO_CHAR_OPS:
-            tokens.append(Token(OP, two))
+            tokens.append(Token(OP, two, i, i + 2))
             i += 2
             continue
 
         if char in ONE_CHAR_OPS:
-            tokens.append(Token(OP, char))
+            tokens.append(Token(OP, char, i, i + 1))
             i += 1
             continue
 
@@ -145,7 +113,7 @@ def tokenize(spec: str) -> list[Token]:
             if i >= size:
                 raise InvalidMatchSpec(f"unterminated quoted value in {spec!r}")
             i += 1
-            tokens.append(Token(STRING, "".join(value)))
+            tokens.append(Token(STRING, "".join(value), start, i))
             continue
 
         start = i
@@ -157,7 +125,7 @@ def tokenize(spec: str) -> list[Token]:
             i += 1
         if i == start:
             raise InvalidMatchSpec(f"unexpected character {spec[i]!r} in {spec!r}")
-        tokens.append(Token(TEXT, spec[start:i]))
+        tokens.append(Token(TEXT, spec[start:i], start, i))
 
     return tokens
 
@@ -184,8 +152,8 @@ class Parser:
 
     def parse(self) -> MatchSpec:
         self.skip_ws()
-        channel, subdir = self.parse_channel_group()
-        name, version, build = self.parse_package()
+        channel = self.parse_channel_group()
+        name, version, build, fuzzy_version = self.parse_package()
         brackets = self.parse_brackets()
 
         self.skip_ws()
@@ -195,22 +163,17 @@ class Parser:
                 f"unexpected token {token.value!r} after package in {self.source!r}"
             )
 
-        if "channel" in brackets:
-            bracket_channel, bracket_subdir = split_channel(brackets.pop("channel"))
-            if bracket_channel:
-                channel = bracket_channel
-            if bracket_subdir:
-                subdir = bracket_subdir
-        if "subdir" in brackets:
-            subdir = brackets.pop("subdir")
-        if "version" in brackets:
-            version = brackets.pop("version")
-        if "build" in brackets:
-            build = brackets.pop("build")
+        return build_matchspec(
+            channel,
+            name,
+            version,
+            build,
+            list(brackets.items()),
+            fuzzy_version=fuzzy_version,
+            source=self.source,
+        )
 
-        return MatchSpec(channel, subdir, name or "*", version, build, brackets)
-
-    def parse_channel_group(self) -> tuple[str | None, str | None]:
+    def parse_channel_group(self) -> str | None:
         for index, token in enumerate(self.tokens):
             if token.kind == CHANNEL_SEP:
                 channel_tokens = self.tokens[self.pos : index]
@@ -224,12 +187,10 @@ class Parser:
                         f"whitespace in channel group in {self.source!r}"
                     )
                 channel_text = "".join(t.value for t in channel_tokens)
-                if not channel_text:
-                    return None, None
-                return split_channel(channel_text)
-        return None, None
+                return channel_text or None
+        return None
 
-    def parse_package(self) -> tuple[str, str | None, str | None]:
+    def parse_package(self) -> tuple[str, str | None, str | None, bool]:
         self.skip_ws()
         token = self.current()
         if token is None:
@@ -243,7 +204,7 @@ class Parser:
 
         token = self.current()
         if token is not None and token.kind == LBRACKET:
-            return name, None, None
+            return name, None, None, False
 
         version: str | None = None
         build: str | None = None
@@ -265,19 +226,11 @@ class Parser:
             has_version = True
 
         if not has_version:
-            return name, None, None
+            return name, None, None, False
 
         version, separator = self.read_field()
         if version is None:
             raise InvalidMatchSpec(f"missing version after '=' in {self.source!r}")
-        if version.endswith((",", "|", "(")) or version in ONE_CHAR_OPS + TWO_CHAR_OPS:
-            raise InvalidMatchSpec(
-                f"incomplete version expression {version!r} in {self.source!r}"
-            )
-        if not balanced_parens(version):
-            raise InvalidMatchSpec(
-                f"unbalanced parentheses in version {version!r} in {self.source!r}"
-            )
 
         self.consume_separator(separator)
         token = self.current()
@@ -286,10 +239,6 @@ class Parser:
         if token is not None and token.kind not in (LBRACKET, WS):
             build, separator = self.read_field()
             if build is not None:
-                if not BUILD_RE.match(build):
-                    raise InvalidMatchSpec(
-                        f"invalid build {build!r} in {self.source!r}"
-                    )
                 self.consume_separator(separator)
                 token = self.current()
                 if token is not None and token.kind not in (LBRACKET, WS):
@@ -301,10 +250,7 @@ class Parser:
                         f"missing build after '=' in {self.source!r}"
                     )
 
-        if sep_was_equals and build is None and is_plain_literal(version):
-            version = "=" + version
-
-        return name, version, build
+        return name, version, build, sep_was_equals
 
     def read_field(self) -> tuple[str | None, str | None]:
         parts: list[str] = []
@@ -413,29 +359,6 @@ class Parser:
                 f"no key-value pairs found in brackets in {self.source!r}"
             )
         return brackets
-
-
-def split_channel(channel_text: str) -> tuple[str | None, str | None]:
-    segments = channel_text.split("/")
-    if len(segments) > 1 and segments[-1] in KNOWN_SUBDIRS:
-        return "/".join(segments[:-1]), segments[-1]
-    return channel_text, None
-
-
-def is_plain_literal(version: str) -> bool:
-    return not any(char in "=<>!~,|()*" for char in version)
-
-
-def balanced_parens(version: str) -> bool:
-    depth = 0
-    for char in version:
-        if char == "(":
-            depth += 1
-        elif char == ")":
-            depth -= 1
-            if depth < 0:
-                return False
-    return depth == 0
 
 
 @lru_cache(maxsize=2048)

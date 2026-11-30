@@ -1,16 +1,8 @@
-import os.path
+"""MatchSpec parsers for CEP 29.
 
-from lark import Lark
-from lark import Transformer
-
-from os.path import dirname
-from pathlib import Path
-
-GRAMMAR_FILE = os.path.join(os.path.dirname(__file__), "matchspec.lark")
-
-parser = Lark.open(GRAMMAR_FILE,
-                   start="matchspec",
-                   maybe_placeholders=True,
-                   ambiguity="explicit",
-                   #parser="lalr",
-                   )
+Two front ends share the assembly rules in :mod:`conda_matchspec_grammar.assembly`:
+:mod:`conda_matchspec_grammar.matchspec` is a handwritten tokenizer and
+recursive-descent parser, and :mod:`conda_matchspec_grammar.lark_parser` drives
+the LALR grammar in ``matchspec.lark``. Importing this package does not build a
+parser.
+"""
