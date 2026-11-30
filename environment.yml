@@ -5,3 +5,4 @@ dependencies:
   - pytest
   - conda 25.7.*
   - lark
+  - mypy
