@@ -32,14 +32,19 @@ class Token(NamedTuple):
     end: int = 0
 
 
+RawToken = tuple[str, str, int, int]
+
+
 class TokenList(list[Token]):
     """Token list that records the first channel separator, if any."""
 
-    channel_sep: int | None
+    channel_sep: int | None = None
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.channel_sep = None
+
+class RawTokenList(list[RawToken]):
+    """Compact token list used by the parser."""
+
+    channel_sep: int | None = None
 
 
 CHANNEL_SEP = "CHANNEL_SEP"
@@ -74,9 +79,8 @@ TEXT_STOP = set("#/[](),|<>!~='\" \t\r\n")
 TEXT_STOP_RE = re.compile(f"[{''.join(re.escape(char) for char in sorted(TEXT_STOP))}]")
 
 
-def tokenize(spec: str) -> TokenList:
-    """Split a MatchSpec string into tokens, dropping ``#`` comments."""
-    tokens = TokenList()
+def _tokenize_raw(spec: str) -> RawTokenList:
+    tokens = RawTokenList()
     i = 0
     size = len(spec)
     while i < size:
@@ -89,7 +93,7 @@ def tokenize(spec: str) -> TokenList:
             start = i
             while i < size and spec[i].isspace():
                 i += 1
-            tokens.append(Token(WS, spec[start:i], start, i))
+            tokens.append((WS, spec[start:i], start, i))
             continue
 
         if char in TWO_CHAR_START_CHARS:
@@ -97,21 +101,21 @@ def tokenize(spec: str) -> TokenList:
             if two == "::":
                 if tokens.channel_sep is None:
                     tokens.channel_sep = len(tokens)
-                tokens.append(Token(CHANNEL_SEP, two, i, i + 2))
+                tokens.append((CHANNEL_SEP, two, i, i + 2))
                 i += 2
                 continue
             if two in TWO_CHAR_OPS_SET:
-                tokens.append(Token(OP, two, i, i + 2))
+                tokens.append((OP, two, i, i + 2))
                 i += 2
                 continue
 
         if char in STRUCTURAL:
-            tokens.append(Token(STRUCTURAL[char], char, i, i + 1))
+            tokens.append((STRUCTURAL[char], char, i, i + 1))
             i += 1
             continue
 
         if char in ONE_CHAR_OPS_SET:
-            tokens.append(Token(OP, char, i, i + 1))
+            tokens.append((OP, char, i, i + 1))
             i += 1
             continue
 
@@ -130,7 +134,7 @@ def tokenize(spec: str) -> TokenList:
             if i >= size:
                 raise InvalidMatchSpec(f"unterminated quoted value in {spec!r}")
             i += 1
-            tokens.append(Token(STRING, "".join(value), start, i))
+            tokens.append((STRING, "".join(value), start, i))
             continue
 
         start = i
@@ -142,8 +146,20 @@ def tokenize(spec: str) -> TokenList:
         if end == start:
             raise InvalidMatchSpec(f"unexpected character {spec[i]!r} in {spec!r}")
         i = end
-        tokens.append(Token(TEXT, spec[start:i], start, i))
+        tokens.append((TEXT, spec[start:i], start, i))
 
+    return tokens
+
+
+def tokenize(spec: str) -> TokenList:
+    """Split a MatchSpec string into tokens, dropping ``#`` comments."""
+    raw = _tokenize_raw(spec)
+    tokens = TokenList()
+    tokens.channel_sep = raw.channel_sep
+    append = tokens.append
+    new_token = tuple.__new__
+    for raw_token in raw:
+        append(new_token(Token, raw_token))
     return tokens
 
 
@@ -152,14 +168,14 @@ class Parser:
 
     __slots__ = ("channel_sep", "pos", "size", "source", "tokens")
 
-    def __init__(self, tokens: TokenList, source: str) -> None:
+    def __init__(self, tokens: RawTokenList, source: str) -> None:
         self.tokens = tokens
         self.source = source
         self.pos = 0
         self.size = len(tokens)
         self.channel_sep = tokens.channel_sep
 
-    def current(self) -> Token | None:
+    def current(self) -> RawToken | None:
         if self.pos < self.size:
             return self.tokens[self.pos]
         return None
@@ -168,7 +184,7 @@ class Parser:
         tokens = self.tokens
         pos = self.pos
         size = self.size
-        while pos < size and tokens[pos].kind == WS:
+        while pos < size and tokens[pos][0] == WS:
             pos += 1
         self.pos = pos
 
@@ -182,7 +198,7 @@ class Parser:
         token = self.current()
         if token is not None:
             raise InvalidMatchSpec(
-                f"unexpected token {token.value!r} after package in {self.source!r}"
+                f"unexpected token {token[1]!r} after package in {self.source!r}"
             )
 
         return build_matchspec(
@@ -203,11 +219,11 @@ class Parser:
         channel_tokens = self.tokens[self.pos : index]
         self.pos = index + 1
         next_token = self.current()
-        if any(t.kind == WS for t in channel_tokens) or (
-            next_token is not None and next_token.kind == WS
+        if any(t[0] == WS for t in channel_tokens) or (
+            next_token is not None and next_token[0] == WS
         ):
             raise InvalidMatchSpec(f"whitespace in channel group in {self.source!r}")
-        channel_text = "".join(t.value for t in channel_tokens)
+        channel_text = "".join(t[1] for t in channel_tokens)
         return channel_text or None
 
     def parse_package(self) -> tuple[str, str | None, str | None, bool]:
@@ -215,15 +231,15 @@ class Parser:
         token = self.current()
         if token is None:
             raise InvalidMatchSpec(f"no package name found in {self.source!r}")
-        if token.kind != TEXT or not NAME_RE.match(token.value):
+        if token[0] != TEXT or not NAME_RE.match(token[1]):
             raise InvalidMatchSpec(
-                f"invalid package name {token.value!r} in {self.source!r}"
+                f"invalid package name {token[1]!r} in {self.source!r}"
             )
-        name = token.value
+        name = token[1]
         self.pos += 1
 
         token = self.current()
-        if token is not None and token.kind == LBRACKET:
+        if token is not None and token[0] == LBRACKET:
             return name, None, None, False
 
         version: str | None = None
@@ -232,17 +248,15 @@ class Parser:
         token = self.current()
         has_version = False
         sep_was_equals = False
-        if token is not None and token.kind == WS:
+        if token is not None and token[0] == WS:
             self.skip_ws()
             token = self.current()
-            has_version = token is not None and token.kind != LBRACKET
-        elif token is not None and token.kind == OP and token.value == "=":
+            has_version = token is not None and token[0] != LBRACKET
+        elif token is not None and token[0] == OP and token[1] == "=":
             self.pos += 1
             has_version = True
             sep_was_equals = True
-        elif (
-            token is not None and token.kind == OP and token.value in VERSION_START_OPS
-        ):
+        elif token is not None and token[0] == OP and token[1] in VERSION_START_OPS:
             has_version = True
 
         if not has_version:
@@ -254,18 +268,18 @@ class Parser:
 
         self.consume_separator(separator)
         token = self.current()
-        if separator == "equals" and (token is None or token.kind in (LBRACKET, WS)):
+        if separator == "equals" and (token is None or token[0] in (LBRACKET, WS)):
             raise InvalidMatchSpec(f"missing build after '=' in {self.source!r}")
-        if token is not None and token.kind not in (LBRACKET, WS):
+        if token is not None and token[0] not in (LBRACKET, WS):
             build, separator = self.read_field()
             if build is not None:
                 self.consume_separator(separator)
                 token = self.current()
-                if token is not None and token.kind not in (LBRACKET, WS):
+                if token is not None and token[0] not in (LBRACKET, WS):
                     raise InvalidMatchSpec(
                         f"too many positional fields in {self.source!r}"
                     )
-                if separator == "equals" and (token is None or token.kind == LBRACKET):
+                if separator == "equals" and (token is None or token[0] == LBRACKET):
                     raise InvalidMatchSpec(
                         f"missing build after '=' in {self.source!r}"
                     )
@@ -280,15 +294,15 @@ class Parser:
         separator: str | None = None
         while pos < size:
             token = tokens[pos]
-            if token.kind == WS:
+            if token[0] == WS:
                 separator = "space"
                 break
-            if token.kind == LBRACKET:
+            if token[0] == LBRACKET:
                 break
-            if token.kind == OP and token.value == "=" and parts:
+            if token[0] == OP and token[1] == "=" and parts:
                 separator = "equals"
                 break
-            parts.append(token.value)
+            parts.append(token[1])
             pos += 1
         self.pos = pos
         if not parts:
@@ -300,7 +314,7 @@ class Parser:
             self.skip_ws()
         elif separator == "equals":
             token = self.current()
-            if token is None or token.kind != OP or token.value != "=":
+            if token is None or token[0] != OP or token[1] != "=":
                 raise InvalidMatchSpec(f"expected '=' separator in {self.source!r}")
             self.pos += 1
 
@@ -308,24 +322,24 @@ class Parser:
         tokens = self.tokens
         size = self.size
         pos = self.pos
-        while pos < size and tokens[pos].kind == WS:
+        while pos < size and tokens[pos][0] == WS:
             pos += 1
-        if pos >= size or tokens[pos].kind != LBRACKET:
+        if pos >= size or tokens[pos][0] != LBRACKET:
             self.pos = pos
             return []
 
         pos += 1
         brackets: list[tuple[str, str]] = []
         while True:
-            while pos < size and tokens[pos].kind == WS:
+            while pos < size and tokens[pos][0] == WS:
                 pos += 1
             if pos >= size:
                 raise InvalidMatchSpec(f"unclosed '[' in {self.source!r}")
             token = tokens[pos]
-            if token.kind == RBRACKET:
+            if token[0] == RBRACKET:
                 pos += 1
                 break
-            if token.kind == COMMA:
+            if token[0] == COMMA:
                 pos += 1
                 continue
 
@@ -334,13 +348,13 @@ class Parser:
                 if pos >= size:
                     raise InvalidMatchSpec(f"unclosed '[' in {self.source!r}")
                 token = tokens[pos]
-                if token.kind == OP and token.value == "=":
+                if token[0] == OP and token[1] == "=":
                     break
-                if token.kind in (WS, COMMA, RBRACKET):
+                if token[0] in (WS, COMMA, RBRACKET):
                     raise InvalidMatchSpec(
                         f"key-value mismatch in brackets in {self.source!r}"
                     )
-                key_parts.append(token.value)
+                key_parts.append(token[1])
                 pos += 1
             if not key_parts:
                 raise InvalidMatchSpec(f"missing key in brackets in {self.source!r}")
@@ -351,16 +365,16 @@ class Parser:
             if pos >= size:
                 raise InvalidMatchSpec(f"unclosed '[' in {self.source!r}")
             token = tokens[pos]
-            if token.kind == STRING:
-                value = token.value
+            if token[0] == STRING:
+                value = token[1]
                 pos += 1
             else:
                 value_parts: list[str] = []
                 while pos < size:
                     token = tokens[pos]
-                    if token.kind in (COMMA, WS, RBRACKET):
+                    if token[0] in (COMMA, WS, RBRACKET):
                         break
-                    value_parts.append(token.value)
+                    value_parts.append(token[1])
                     pos += 1
                 if value_parts:
                     value = "".join(value_parts)
@@ -368,14 +382,14 @@ class Parser:
                 raise InvalidMatchSpec(f"missing value for {key!r} in {self.source!r}")
             brackets.append((key, value))
 
-            while pos < size and tokens[pos].kind == WS:
+            while pos < size and tokens[pos][0] == WS:
                 pos += 1
-            if pos < size and tokens[pos].kind == COMMA:
+            if pos < size and tokens[pos][0] == COMMA:
                 pos += 1
 
-        while pos < size and tokens[pos].kind == WS:
+        while pos < size and tokens[pos][0] == WS:
             pos += 1
-        if pos < size and tokens[pos].kind == LBRACKET:
+        if pos < size and tokens[pos][0] == LBRACKET:
             raise InvalidMatchSpec(
                 f"multiple bracket sections not allowed in {self.source!r}"
             )
@@ -389,7 +403,7 @@ class Parser:
 
 def _parse_uncached(spec: str) -> MatchSpec:
     """Parse a MatchSpec string without consulting the cache."""
-    return Parser(tokenize(spec), spec).parse()
+    return Parser(_tokenize_raw(spec), spec).parse()
 
 
 @lru_cache(maxsize=2048)

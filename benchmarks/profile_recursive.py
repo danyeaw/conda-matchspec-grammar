@@ -230,19 +230,19 @@ def _collect_channel_summary(specs: Sequence[str]) -> _ChannelSummary:
 
 def _collect_tokenize_calls(specs: Sequence[str]) -> int:
     calls = 0
-    original = matchspec.tokenize
+    original = matchspec._tokenize_raw
 
-    def counted(spec: str) -> matchspec.TokenList:
+    def counted(spec: str) -> matchspec.RawTokenList:
         nonlocal calls
         calls += 1
         return original(spec)
 
-    matchspec.tokenize = counted
+    matchspec._tokenize_raw = counted
     try:
         for spec in specs:
             _attempt(matchspec._parse_uncached, spec)
     finally:
-        matchspec.tokenize = original
+        matchspec._tokenize_raw = original
     return calls
 
 
@@ -265,7 +265,7 @@ def _instrumented_parser() -> Iterator[dict[str, _Timer]]:
         setattr(target, name, timer.wrap(original))
         patches.append((target, name, original))
 
-    patch(matchspec, "tokenize", timers["tokenize"])
+    patch(matchspec, "_tokenize_raw", timers["tokenize"])
     patch(matchspec.Parser, "parse", timers["Parser.parse"])
     patch(
         matchspec.Parser,
