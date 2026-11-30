@@ -57,6 +57,8 @@ KNOWN_SUBDIRS = {
 
 
 def split_channel(channel_text: str) -> tuple[str | None, str | None]:
+    if "/" not in channel_text:
+        return channel_text, None
     segments = channel_text.split("/")
     if len(segments) > 1 and segments[-1] in KNOWN_SUBDIRS:
         return "/".join(segments[:-1]), segments[-1]
@@ -68,6 +70,8 @@ def is_plain_literal(version: str) -> bool:
 
 
 def balanced_parens(version: str) -> bool:
+    if "(" not in version and ")" not in version:
+        return True
     depth = 0
     for char in version:
         if char == "(":
@@ -104,8 +108,9 @@ def build_matchspec(
     *,
     fuzzy_version: bool,
     source: str,
+    name_validated: bool = False,
 ) -> MatchSpec:
-    if not name or not NAME_RE.match(name):
+    if not name or (not name_validated and not NAME_RE.match(name)):
         raise InvalidMatchSpec(f"invalid package name {name!r} in {source!r}")
     if version is not None:
         validate_version(version, source)

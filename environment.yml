@@ -1,9 +1,9 @@
 name: matchspec-grammar
 
 dependencies:
-  - python 3.13
+  - python
   - pytest
-  - conda 25.7.*
+  - conda
   - lark
   - interegular
   - mypy
