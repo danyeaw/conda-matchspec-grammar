@@ -1,4 +1,4 @@
-"""Benchmarks comparing the six MatchSpec front ends.
+"""Benchmarks comparing the seven MatchSpec front ends.
 
 Each benchmark times one pass over ``SPEC_POOL``. Divide the pool size by the
 reported per-round time to get specs per second.

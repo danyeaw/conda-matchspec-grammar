@@ -2,8 +2,8 @@
 
 The handwritten parser in ``matchspec.py`` is the reference. This module runs it,
 the LALR front end, the regex front end, the pure-grammar LALR front end, and
-the parsimonious and TatSu PEG front ends over the corpus and all four data
-files and compares the results field by field, including the brackets dict.
+the parsimonious, TatSu, and Pegen PEG front ends over the corpus and all four
+data files and compares the results field by field, including the brackets dict.
 """
 
 from collections.abc import Callable
@@ -17,6 +17,7 @@ from conda_matchspec_grammar.matchspec import parse_matchspec as parse_with_pars
 from conda_matchspec_grammar.parsimonious_parser import (
     parse_matchspec as parse_with_parsimonious,
 )
+from conda_matchspec_grammar.pegen_parser import parse_matchspec as parse_with_pegen
 from conda_matchspec_grammar.pure_lark_parser import parse_matchspec as parse_with_pure
 from conda_matchspec_grammar.regex_parser import parse_matchspec as parse_with_regex
 from conda_matchspec_grammar.tatsu_parser import parse_matchspec as parse_with_tatsu
@@ -67,6 +68,11 @@ def test_tatsu_agrees_with_reference(spec: str) -> None:
     assert _result(parse_with_tatsu, spec) == _result(parse_with_parser, spec)
 
 
+@pytest.mark.parametrize("spec", ALL_SPECS, ids=ALL_SPECS)
+def test_pegen_agrees_with_reference(spec: str) -> None:
+    assert _result(parse_with_pegen, spec) == _result(parse_with_parser, spec)
+
+
 @pytest.mark.parametrize("case", CORPUS, ids=[case.spec for case in CORPUS])
 @pytest.mark.parametrize(
     "parse",
@@ -76,8 +82,9 @@ def test_tatsu_agrees_with_reference(spec: str) -> None:
         parse_with_pure,
         parse_with_parsimonious,
         parse_with_tatsu,
+        parse_with_pegen,
     ],
-    ids=["lalr", "regex", "pure", "parsimonious", "tatsu"],
+    ids=["lalr", "regex", "pure", "parsimonious", "tatsu", "pegen"],
 )
 def test_front_ends_keep_corpus_expectations(
     parse: Callable[[str], MatchSpec], case: Case

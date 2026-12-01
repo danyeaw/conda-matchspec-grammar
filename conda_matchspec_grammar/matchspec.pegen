@@ -1,72 +1,127 @@
-# Pegen grammar for MatchSpec-like strings.
+# Pegen grammar for conda's MatchSpec (CEP 29).
 #
-# This version is designed to be accepted by `python -m pegen` using the
-# default tokenizer. It models the same high-level structure as matchspec.lark
-# (channel/subdir::name + optional version/build + optional [key=value,...]).
+# This is a token-level PEG port of the rules in ``matchspec.peg`` and
+# ``matchspec_pure.lark``. It is consumed by ``python -m pegen`` and the
+# generated parser in ``matchspec_parser.py``; ``pegen_parser.py`` supplies the
+# tokenizer and ``pegen_support.py`` the semantic helpers the actions call.
+#
+# The tokenizer is the one the other front ends use, so a ``TEXT`` token is
+# presented to pegen as ``NAME``, whitespace as ``NEWLINE``, quoted strings as
+# ``STRING``, and operators and punctuation as ``OP`` tokens whose string is
+# the literal punctuation. Whitespace is significant, so ``NEWLINE`` is never
+# ignored: ``foo ==1.2.*`` is accepted while ``foo == 1.2.*`` is not.
+#
+# ``pegen`` grammar has no empty alternative, so every optional part is
+# expressed with ``?`` and defaulted in the action of its enclosing rule.
 
-start: matchspec NEWLINE* ENDMARKER
+@subheader """
+from .pegen_support import assemble, atom
+"""
 
-matchspec: [channel_spec ['/' subdir_spec] ':' ':'] package_spec ['[' other_specs ']']
+start: matchspec ENDMARKER { matchspec }
 
-channel_spec: channel_atom ('/' channel_atom)*
-channel_atom: atom_text
+matchspec: ch=channel_prefix? pkg=package br=brackets? { assemble(ch, pkg, br) }
 
-subdir_spec: atom_text
+channel_prefix: atoms=channel_atom+ '::' { ''.join(atoms) }
+              | '::' { None }
 
-package_spec:
-    | package_name [version_spec ['='? build_spec]]
-    | '*' [version_spec ['='? build_spec]]
+channel_atom: t=NAME { atom(t) }
+            | t=STRING { atom(t) }
+            | t='/' { t.string }
 
-package_name: atom_text
+package: name=NAME vf=version_opt? { (name.string, vf or (None, None, False)) }
 
-version: [NUMBER '!'] version_public ['+' version_local]
-version_public: version_part ('.' version_part)*
-version_local: version_part ('.' version_part)*
-version_part: atom_text | '*'
+# A bare "=" after the name is the fuzzy separator. Whitespace introduces a
+# version that may itself start with "=", while a directly attached version can
+# only start with one of version_start's operators, as in matchspec.py.
+version_opt: '=' vf=version_field b=build_opt? { (vf, b, True) }
+           | NEWLINE vt=version_tail? { (vt[0], vt[1], False) if vt else (None, None, False) }
+           | ov=operator_version { ov }
 
-version_spec: version_clause (version_op version_clause)* | '*'
-version_clause: [version_rel] version
-version_op: ',' | '&' | '|'
-version_rel: '=' | '==' | '~=' | '!=' | '<' | '<=' | '>' | '>='
+version_tail: vf=version_field b=build_opt? { (vf, b) }
 
-build_spec: build_string | '*'
-build_string: ['*'] atom_text ['*']
+operator_version: vs=version_start atoms=field_atom* b=build_opt? { (vs + ''.join(atoms or []), b, False) }
 
-build_number_op: '=' | '==' | '~=' | '!=' | '<' | '<=' | '>' | '>='
-build_number: NUMBER
+version_start: t='==' { t.string }
+             | t='~=' { t.string }
+             | t='!=' { t.string }
+             | t='<=' { t.string }
+             | t='>=' { t.string }
+             | t='<' { t.string }
+             | t='>' { t.string }
 
-other_specs: ','.other_spec+ | other_spec (other_spec other_spec)*
+version_field: eq='='? atoms=field_atom+ { ('=' if eq else '') + ''.join(atoms) }
 
-other_spec:
-    | &'channel' match_channel
-    | &'version' match_version
-    | &'build' match_build_str
-    | &'build_number' match_build_num
-    | &'subdir' match_subdir
-    | &'license_family' match_license_family
-    | &'license' match_license
-    | &'md5' match_md5
-    | &'sha256' match_sha256
+build_opt: '=' bf=build_field nl=NEWLINE? { bf }
+         | NEWLINE bt=build_tail? { bt }
 
-match_channel: 'channel' '=' value_text
-match_version: 'version' '=' version_value
-match_build_str: 'build' '=' build_value
-match_build_num: 'build_number' ['='] [build_number_op] build_number
-match_subdir: 'subdir' ['='] [subdir_op] subdir_spec
-match_license: 'license' ['='] [license_op] value_text
-match_license_family: 'license_family' ['='] [license_family_op] value_text
-match_md5: 'md5' '=' value_text
-match_sha256: 'sha256' '=' value_text
+build_tail: bf=build_field nl=NEWLINE? { bf }
 
-subdir_op: '=' | '==' | '!='
-license_op: '=' | '==' | '!='
-license_family_op: '=' | '!='
+build_field: eq='='? atoms=field_atom+ { ('=' if eq else '') + ''.join(atoms) }
 
-version_value: version_spec | STRING
-build_value: [build_op] build_spec | STRING
-build_op: '=' | '==' | '!='
+field_atom: t=NAME { atom(t) }
+          | t=STRING { atom(t) }
+          | t='/' { t.string }
+          | t='(' { t.string }
+          | t=')' { t.string }
+          | t=',' { t.string }
+          | t='|' { t.string }
+          | t=']' { t.string }
+          | t='==' { t.string }
+          | t='~=' { t.string }
+          | t='!=' { t.string }
+          | t='<=' { t.string }
+          | t='>=' { t.string }
+          | t='<' { t.string }
+          | t='>' { t.string }
+          | t='!' { t.string }
+          | t='~' { t.string }
 
-value_text: atom_text | STRING | '*'
+brackets: '[' sep=separator? first=bracket_item rest=bracket_tail? ']' { [first] + (rest or []) }
 
-atom_text: atom_piece (('.' | '-' | '_' | '/') atom_piece)*
-atom_piece: NAME | NUMBER
+bracket_tail: sep=separator item=bracket_item rest=bracket_tail? { [item] + (rest or []) }
+            | sep=separator { [] }
+
+separator: (NEWLINE | ',')+
+
+bracket_item: k=key '=' v=value { (k, v) }
+
+# Keys cannot contain a bare "="; values can, so `version==1.2` reads as a key
+# that never finds its separator.
+key: atoms=key_atom+ { ''.join(atoms) }
+
+key_atom: t=NAME { atom(t) }
+        | t=STRING { atom(t) }
+        | t='/' { t.string }
+        | t='(' { t.string }
+        | t=')' { t.string }
+        | t='|' { t.string }
+        | t='==' { t.string }
+        | t='~=' { t.string }
+        | t='!=' { t.string }
+        | t='<=' { t.string }
+        | t='>=' { t.string }
+        | t='<' { t.string }
+        | t='>' { t.string }
+        | t='!' { t.string }
+        | t='~' { t.string }
+
+value: atoms=value_atom+ { ''.join(atoms) }
+
+value_atom: t=NAME { atom(t) }
+          | t=STRING { atom(t) }
+          | t='/' { t.string }
+          | t='(' { t.string }
+          | t=')' { t.string }
+          | t='|' { t.string }
+          | t='[' { t.string }
+          | t='=' { t.string }
+          | t='==' { t.string }
+          | t='~=' { t.string }
+          | t='!=' { t.string }
+          | t='<=' { t.string }
+          | t='>=' { t.string }
+          | t='<' { t.string }
+          | t='>' { t.string }
+          | t='!' { t.string }
+          | t='~' { t.string }

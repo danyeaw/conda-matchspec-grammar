@@ -8,5 +8,6 @@ dependencies:
   - interegular
   - parsimonious
   - tatsu
+  - pegen
   - mypy
   - pytest-benchmark

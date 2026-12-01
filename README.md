@@ -1,7 +1,7 @@
 ## conda MatchSpec grammar
 
 [CEP 29](https://conda.org/learn/ceps/cep-0029) defines conda's
-MatchSpec syntax. This repository contains six parsers that share one
+MatchSpec syntax. This repository contains seven parsers that share one
 normalization layer:
 
 - `conda_matchspec_grammar/matchspec.py`: a tokenizer and recursive-descent
@@ -19,10 +19,13 @@ normalization layer:
 - `conda_matchspec_grammar/tatsu_parser.py`: a scannerless PEG front end that
   drives `conda_matchspec_grammar/matchspec.tatsu`, compiled by `TatSu` into a
   packrat parser.
+- `conda_matchspec_grammar/pegen_parser.py`: a Pegen front end that drives the
+  PEG grammar in `conda_matchspec_grammar/matchspec.pegen` through the parser
+  generated in `conda_matchspec_grammar/matchspec_parser.py`.
 - `conda_matchspec_grammar/assembly.py`: the field validation, fuzzy `=`
-  promotion, channel/subdir split, and bracket promotion all six parsers use.
+  promotion, channel/subdir split, and bracket promotion all seven parsers use.
 
-All six return the same `MatchSpec` named tuple. Version expressions stay
+All seven return the same `MatchSpec` named tuple. Version expressions stay
 uninterpreted strings, and `[key=value]` pairs other than `channel`, `subdir`,
 `version`, and `build` stay in `brackets`.
 
@@ -147,6 +150,25 @@ TatSu compiles the grammar into a packrat parser, builds an AST, and applies
 the shared assembly step. The compiled parser is reused across calls and the
 public wrapper uses the same `lru_cache` API as the other front ends.
 
+### The Pegen front end
+
+`matchspec.pegen` is a token-level PEG port of the rules in `matchspec.peg` and
+`matchspec_pure.lark`. It is compiled ahead of time with `python -m pegen`, and
+the generated `GeneratedParser` class lives in `matchspec_parser.py`.
+`MatchSpecTokenizer` feeds that parser from the shared MatchSpec tokenizer: text
+becomes `NAME`, whitespace becomes `NEWLINE`, quoted strings become `STRING`,
+and operators and punctuation become `OP` tokens whose string is the literal
+punctuation. Whitespace is never skipped, so the grammar preserves the
+distinction between `foo ==1.2.*` and `foo == 1.2.*`.
+
+The grammar's semantic actions unquote string atoms, join the field pieces, and
+call `assembly.build_matchspec()`, so validation and normalization stay shared.
+Regenerate the parser after editing the grammar with:
+
+```text
+python -m pegen -q -o conda_matchspec_grammar/matchspec_parser.py conda_matchspec_grammar/matchspec.pegen
+```
+
 ### Usage
 
 ```python
@@ -162,12 +184,13 @@ The other front ends expose the same function:
 ```python
 from conda_matchspec_grammar.lark_parser import parse_matchspec
 from conda_matchspec_grammar.parsimonious_parser import parse_matchspec
+from conda_matchspec_grammar.pegen_parser import parse_matchspec
 from conda_matchspec_grammar.pure_lark_parser import parse_matchspec
 from conda_matchspec_grammar.regex_parser import parse_matchspec
 from conda_matchspec_grammar.tatsu_parser import parse_matchspec
 ```
 
-All six raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid
+All seven raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid
 input.
 
 ### Tests
@@ -177,16 +200,16 @@ so the benchmarks are not collected. The `tests/data` directory contains four
 lists of specs: those conda 25.7 accepts and rejects, plus cases the list's
 author thinks conda gets wrong in each direction. `tests/test_grammar_data.py`
 runs the handwritten parser against these lists, with known divergences as
-strict xfails. `tests/test_parity.py` runs all six parsers over the corpus and
+strict xfails. `tests/test_parity.py` runs all seven parsers over the corpus and
 all four data files and requires identical accept/reject decisions and fields.
 `tests/test_lark_parser.py` covers the hybrid lexer, the LALR grammar, and error
 wrapping. `tests/test_pure_lark_parser.py` covers the pure grammar's parser
 construction, whitespace significance, channels, and bracket separators.
 `tests/test_regex_parser.py` covers the section scanners and the regex
-front end. `tests/test_parsimonious_parser.py` and
-`tests/test_tatsu_parser.py` cover the two PEG grammars, including the fuzzy
-`=` versus `==` distinction, quoted delimiters, bracket separator runs, and
-cache freshness.
+front end. `tests/test_parsimonious_parser.py`,
+`tests/test_tatsu_parser.py`, and `tests/test_pegen_parser.py` cover the PEG
+grammars, including the fuzzy `=` versus `==` distinction, quoted delimiters,
+bracket separator runs, and cache freshness.
 
 ### Benchmarks
 
@@ -205,7 +228,7 @@ pytest benchmarks -m benchmark --benchmark-only
 ```
 
 `--benchmark-only` skips the correctness guard, so run `pytest benchmarks` when
-you want the six-way comparison and the timings in one pass.
+you want the seven-way comparison and the timings in one pass.
 
 Add `--benchmark-json=.benchmark/results.json` (ignored by git) to keep the raw
 results. The LALR entry includes a one-time grammar construction on first use. It
@@ -218,11 +241,12 @@ The pure entry uses Lark's generated contextual lexer and a larger parse table
 than the hybrid grammar. It also builds a parse tree and walks it through
 `PureMatchSpecTransformer`.
 
-Both PEG entries compile their grammar on first use and then build a parse tree
-(parsimonious) or an AST (TatSu) and walk it with a visitor or semantics class.
-Parsimonious is interpretive, but in this scannerless configuration TatSu is
-the slowest entry: its packrat parser and per-rule AST machinery cost more than
-parsimonious's single tree walk. That is a measured result for these grammars,
-not a general claim about the two libraries. Benchmark warm-up absorbs the
-one-time compile.
+The parsimonious and TatSu entries compile their grammar on first use and then
+build a parse tree (parsimonious) or an AST (TatSu) and walk it with a visitor
+or semantics class. Parsimonious is interpretive, but in this scannerless
+configuration TatSu is the slowest entry: its packrat parser and per-rule AST
+machinery cost more than parsimonious's single tree walk. That is a measured
+result for these grammars, not a general claim about the two libraries. The
+Pegen parser is generated ahead of time, so it has no compile step; benchmark
+warm-up absorbs the one-time compile for the other two.
 
