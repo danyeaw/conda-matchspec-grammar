@@ -6,5 +6,7 @@ dependencies:
   - conda
   - lark
   - interegular
+  - parsimonious
+  - tatsu
   - mypy
   - pytest-benchmark

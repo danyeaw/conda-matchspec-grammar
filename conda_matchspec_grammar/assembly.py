@@ -1,12 +1,13 @@
-"""Shared MatchSpec assembly used by both parser front ends.
+"""Shared MatchSpec assembly used by every parser front end.
 
-Both the recursive-descent parser in :mod:`conda_matchspec_grammar.matchspec`
-and the Lark front end in :mod:`conda_matchspec_grammar.lark_parser` collect the
-same raw pieces: an optional channel, a package name, an optional positional
-version and build, and a list of ``[key=value]`` pairs. This module validates
-those pieces, applies the fuzzy ``=`` promotion, and moves bracket ``channel``,
-``subdir``, ``version``, and ``build`` pairs into the named-tuple fields. Both
-front ends call this module, so their validation and normalization stay in sync.
+The recursive-descent parser in :mod:`conda_matchspec_grammar.matchspec`, the
+Lark front ends, the regex front end, and the parsimonious and TatSu PEG front
+ends all collect the same raw pieces: an optional channel, a package name, an
+optional positional version and build, and a list of ``[key=value]`` pairs.
+This module validates those pieces, applies the fuzzy ``=`` promotion, and
+moves bracket ``channel``, ``subdir``, ``version``, and ``build`` pairs into the
+named-tuple fields. Every front end calls this module, so their validation and
+normalization stay in sync.
 """
 
 import re

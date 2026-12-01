@@ -1,7 +1,7 @@
 ## conda MatchSpec grammar
 
 [CEP 29](https://conda.org/learn/ceps/cep-0029) defines conda's
-MatchSpec syntax. This repository contains four parsers that share one
+MatchSpec syntax. This repository contains six parsers that share one
 normalization layer:
 
 - `conda_matchspec_grammar/matchspec.py`: a tokenizer and recursive-descent
@@ -13,10 +13,16 @@ normalization layer:
   generated contextual lexer.
 - `conda_matchspec_grammar/regex_parser.py`: a regex-driven front end that
   extracts the same fields with compiled regular expressions.
+- `conda_matchspec_grammar/parsimonious_parser.py`: a scannerless PEG front end
+  that drives `conda_matchspec_grammar/matchspec.peg` with the interpretive
+  `parsimonious` library.
+- `conda_matchspec_grammar/tatsu_parser.py`: a scannerless PEG front end that
+  drives `conda_matchspec_grammar/matchspec.tatsu`, compiled by `TatSu` into a
+  packrat parser.
 - `conda_matchspec_grammar/assembly.py`: the field validation, fuzzy `=`
-  promotion, channel/subdir split, and bracket promotion all four parsers use.
+  promotion, channel/subdir split, and bracket promotion all six parsers use.
 
-All four return the same `MatchSpec` named tuple. Version expressions stay
+All six return the same `MatchSpec` named tuple. Version expressions stay
 uninterpreted strings, and `[key=value]` pairs other than `channel`, `subdir`,
 `version`, and `build` stay in `brackets`.
 
@@ -118,6 +124,29 @@ quoted-value rules match the reference parser. Raw pieces go to the same
 Quote-aware scanning is shared between comment stripping, channel detection, and
 bracket detection, so a quoted `]`, `#`, or `::` never ends a section.
 
+### The parsimonious front end
+
+`matchspec.peg` is a scannerless PEG grammar ported from `matchspec_pure.lark`.
+Whitespace, comments, and bracket separator runs are grammar rules, so
+`parsimonious` parses the raw string directly with no separate lexer. Ordered
+choice requires explicit care: `eq` is `"=" !"="`, so a directly attached `==`
+starts a version instead of being read as a fuzzy `=` separator.
+
+A `NodeVisitor` unquotes string atoms, flattens the repetitive bracket items,
+and passes the same raw pieces to `assembly.build_matchspec()` as the other
+front ends. The grammar is compiled once and cached, and the public wrapper
+caches immutable fields by input string, returning a fresh `MatchSpec` and
+`brackets` dict on every call.
+
+### The TatSu front end
+
+`matchspec.tatsu` expresses the same language in TatSu's EBNF-style PEG syntax
+with `@@whitespace :: None`, so TatSu never skips significant whitespace.
+TatSu compiles the grammar into a packrat parser, builds an AST, and applies
+`TatSuMatchSpecSemantics`, which unquotes strings and passes the raw pieces to
+the shared assembly step. The compiled parser is reused across calls and the
+public wrapper uses the same `lru_cache` API as the other front ends.
+
 ### Usage
 
 ```python
@@ -132,11 +161,13 @@ The other front ends expose the same function:
 
 ```python
 from conda_matchspec_grammar.lark_parser import parse_matchspec
+from conda_matchspec_grammar.parsimonious_parser import parse_matchspec
 from conda_matchspec_grammar.pure_lark_parser import parse_matchspec
 from conda_matchspec_grammar.regex_parser import parse_matchspec
+from conda_matchspec_grammar.tatsu_parser import parse_matchspec
 ```
 
-All four raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid
+All six raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid
 input.
 
 ### Tests
@@ -146,13 +177,16 @@ so the benchmarks are not collected. The `tests/data` directory contains four
 lists of specs: those conda 25.7 accepts and rejects, plus cases the list's
 author thinks conda gets wrong in each direction. `tests/test_grammar_data.py`
 runs the handwritten parser against these lists, with known divergences as
-strict xfails. `tests/test_parity.py` runs all four parsers over the corpus and
+strict xfails. `tests/test_parity.py` runs all six parsers over the corpus and
 all four data files and requires identical accept/reject decisions and fields.
 `tests/test_lark_parser.py` covers the hybrid lexer, the LALR grammar, and error
 wrapping. `tests/test_pure_lark_parser.py` covers the pure grammar's parser
 construction, whitespace significance, channels, and bracket separators.
 `tests/test_regex_parser.py` covers the section scanners and the regex
-front end.
+front end. `tests/test_parsimonious_parser.py` and
+`tests/test_tatsu_parser.py` cover the two PEG grammars, including the fuzzy
+`=` versus `==` distinction, quoted delimiters, bracket separator runs, and
+cache freshness.
 
 ### Benchmarks
 
@@ -171,7 +205,7 @@ pytest benchmarks -m benchmark --benchmark-only
 ```
 
 `--benchmark-only` skips the correctness guard, so run `pytest benchmarks` when
-you want the four-way comparison and the timings in one pass.
+you want the six-way comparison and the timings in one pass.
 
 Add `--benchmark-json=.benchmark/results.json` (ignored by git) to keep the raw
 results. The LALR entry includes a one-time grammar construction on first use. It
@@ -183,4 +217,12 @@ source positions, builds a parse tree, and then walks that tree again in
 The pure entry uses Lark's generated contextual lexer and a larger parse table
 than the hybrid grammar. It also builds a parse tree and walks it through
 `PureMatchSpecTransformer`.
+
+Both PEG entries compile their grammar on first use and then build a parse tree
+(parsimonious) or an AST (TatSu) and walk it with a visitor or semantics class.
+Parsimonious is interpretive, but in this scannerless configuration TatSu is
+the slowest entry: its packrat parser and per-rule AST machinery cost more than
+parsimonious's single tree walk. That is a measured result for these grammars,
+not a general claim about the two libraries. Benchmark warm-up absorbs the
+one-time compile.
 
