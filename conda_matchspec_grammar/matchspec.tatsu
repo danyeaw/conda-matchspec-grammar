@@ -1,0 +1,52 @@
+@@grammar :: MATCHSPEC
+@@whitespace :: None
+@@nameguard :: False
+
+matchspec = [ws] [ch:channel] package:package [br:brackets] !'[' [ws] [comment] $ ;
+
+channel = atoms:{channel_atom}+ '::' | '::' ;
+channel_atom = string | text | '/' ;
+
+package = pkgname:text [pkgversion:version_opt] ;
+version_opt = fuzzy_version | spaced_version | direct_version ;
+
+fuzzy_version = eq version:version_field [build:build_opt] ;
+spaced_version = ws tail:version_tail ;
+direct_version = start:version_start atoms:{field_atom} [build:build_opt] ;
+
+version_start = '==' | '~=' | '!=' | '<=' | '>=' | '<' | '>' ;
+
+version_tail = [pair:version_pair] ;
+version_pair = version:version_field [build:build_opt] ;
+version_field = [prefix:eq] atoms:{field_atom}+ ;
+
+build_opt = eq_build | ws_build ;
+eq_build = eq field:build_field [ws] ;
+ws_build = ws tail:build_tail ;
+build_tail = [field:build_field [ws]] ;
+build_field = [prefix:eq] atoms:{field_atom}+ ;
+
+field_atom = string | text | '/' | '(' | ')' | ',' | '|' | ']'
+           | two_char_op | one_char_op ;
+
+brackets = '[' [sep:separator] item:bracket_item [tail:bracket_tail] ']' ;
+bracket_tail = sep:separator item:bracket_item [tail:bracket_tail] | separator ;
+bracket_item = key:key '=' value:value ;
+
+key = {key_atom}+ ;
+key_atom = string | text | '/' | '(' | ')' | '|' | two_char_op | one_char_op ;
+
+value = {value_atom}+ ;
+value_atom = string | text | '/' | '(' | ')' | '|' | '[' | eq
+           | two_char_op | one_char_op ;
+
+eq = /=(?!=)/ ;
+two_char_op = '==' | '~=' | '!=' | '<=' | '>=' ;
+one_char_op = '<' | '>' | '!' | '~' ;
+
+ws = /[ \t\r\n]+/ ;
+separator = /[ \t\r\n,]+/ ;
+comment = /#[\s\S]*/ ;
+
+text = /(?:[^#\/\[\](),|<>!~='"\s:]|:(?!:))+/ ;
+string = /'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"/ ;
