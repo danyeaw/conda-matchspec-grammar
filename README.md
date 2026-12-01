@@ -1,7 +1,7 @@
 ## conda MatchSpec grammar
 
 [CEP 29](https://conda.org/learn/ceps/cep-0029) defines conda's
-MatchSpec syntax. This repository contains seven parsers that share one
+MatchSpec syntax. This repository contains eight parsers that share one
 normalization layer:
 
 - `conda_matchspec_grammar/matchspec.py`: a tokenizer and recursive-descent
@@ -22,10 +22,14 @@ normalization layer:
 - `conda_matchspec_grammar/pegen_parser.py`: a Pegen front end that drives the
   PEG grammar in `conda_matchspec_grammar/matchspec.pegen` through the parser
   generated in `conda_matchspec_grammar/matchspec_parser.py`.
+- `conda_matchspec_grammar/fast_peg_parser.py`: a scannerless PEG front end
+  that drives `conda_matchspec_grammar/matchspec_fast_peg_parser.py`, generated
+  from `conda_matchspec_grammar/matchspec.peg` with no parser-library
+  dependency.
 - `conda_matchspec_grammar/assembly.py`: the field validation, fuzzy `=`
-  promotion, channel/subdir split, and bracket promotion all seven parsers use.
+  promotion, channel/subdir split, and bracket promotion all eight parsers use.
 
-All seven return the same `MatchSpec` named tuple. Version expressions stay
+All eight return the same `MatchSpec` named tuple. Version expressions stay
 uninterpreted strings, and `[key=value]` pairs other than `channel`, `subdir`,
 `version`, and `build` stay in `brackets`.
 
@@ -169,6 +173,33 @@ Regenerate the parser after editing the grammar with:
 python -m pegen -q -o conda_matchspec_grammar/matchspec_parser.py conda_matchspec_grammar/matchspec.pegen
 ```
 
+### The fast PEG front end
+
+`tools/build_fast_peg_parser.py` generates `matchspec_fast_peg_parser.py` from
+the scannerless `matchspec.peg` grammar. It reads the rule and expression tree
+through `parsimonious` at build time; the generated module uses only the
+standard library and the package's own modules. Each grammar rule becomes a
+method of `MatchSpecFastPegParser` with direct control flow, so terminals are
+`str.startswith` checks or precompiled regular expressions, ordered choices
+save and restore `pos`, and repetitions are `while` loops with a progress
+guard.
+
+The generator also specializes the hot paths. Atom rules dispatch on the first
+character, textual terminals use a stop-character scan, and whitespace and
+separators use short loops. The semantic actions live in
+`conda_matchspec_grammar/fast_peg_actions.py`; they port the parsimonious
+visitor and call the shared `assembly.build_matchspec()`.
+
+Regenerate the parser after editing the grammar with:
+
+```text
+python -m tools.build_fast_peg_parser
+```
+
+The generated file is checked in. `tests/test_fast_peg_parser.py` regenerates it
+in memory, compares the result, and checks that its imports contain no parser
+library.
+
 ### Usage
 
 ```python
@@ -182,6 +213,7 @@ parse_matchspec("conda-forge/linux-64::numpy>=1.20,<2")
 The other front ends expose the same function:
 
 ```python
+from conda_matchspec_grammar.fast_peg_parser import parse_matchspec
 from conda_matchspec_grammar.lark_parser import parse_matchspec
 from conda_matchspec_grammar.parsimonious_parser import parse_matchspec
 from conda_matchspec_grammar.pegen_parser import parse_matchspec
@@ -190,7 +222,7 @@ from conda_matchspec_grammar.regex_parser import parse_matchspec
 from conda_matchspec_grammar.tatsu_parser import parse_matchspec
 ```
 
-All seven raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid
+All eight raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid
 input.
 
 ### Tests
@@ -200,16 +232,17 @@ so the benchmarks are not collected. The `tests/data` directory contains four
 lists of specs: those conda 25.7 accepts and rejects, plus cases the list's
 author thinks conda gets wrong in each direction. `tests/test_grammar_data.py`
 runs the handwritten parser against these lists, with known divergences as
-strict xfails. `tests/test_parity.py` runs all seven parsers over the corpus and
+strict xfails. `tests/test_parity.py` runs all eight parsers over the corpus and
 all four data files and requires identical accept/reject decisions and fields.
 `tests/test_lark_parser.py` covers the hybrid lexer, the LALR grammar, and error
 wrapping. `tests/test_pure_lark_parser.py` covers the pure grammar's parser
 construction, whitespace significance, channels, and bracket separators.
 `tests/test_regex_parser.py` covers the section scanners and the regex
 front end. `tests/test_parsimonious_parser.py`,
-`tests/test_tatsu_parser.py`, and `tests/test_pegen_parser.py` cover the PEG
-grammars, including the fuzzy `=` versus `==` distinction, quoted delimiters,
-bracket separator runs, and cache freshness.
+`tests/test_tatsu_parser.py`, `tests/test_pegen_parser.py`, and
+`tests/test_fast_peg_parser.py` cover the PEG grammars, including the fuzzy `=`
+versus `==` distinction, quoted delimiters, bracket separator runs, cache
+freshness, and generated-file freshness.
 
 ### Benchmarks
 
@@ -228,7 +261,7 @@ pytest benchmarks -m benchmark --benchmark-only
 ```
 
 `--benchmark-only` skips the correctness guard, so run `pytest benchmarks` when
-you want the seven-way comparison and the timings in one pass.
+you want the eight-way comparison and the timings in one pass.
 
 Add `--benchmark-json=.benchmark/results.json` (ignored by git) to keep the raw
 results. The LALR entry includes a one-time grammar construction on first use. It
@@ -249,4 +282,8 @@ machinery cost more than parsimonious's single tree walk. That is a measured
 result for these grammars, not a general claim about the two libraries. The
 Pegen parser is generated ahead of time, so it has no compile step; benchmark
 warm-up absorbs the one-time compile for the other two.
+
+The fast PEG entry is generated ahead of time and runs each rule as direct
+Python control flow, without a parse tree, visitor, or parser runtime. Its
+benchmark cost is the scannerless matcher plus the shared assembly step.
 
