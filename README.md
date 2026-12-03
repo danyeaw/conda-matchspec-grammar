@@ -31,27 +31,45 @@ single or double quotes.
 ### Grammar
 
 ```text
-matchspec    -> [ channel_group '::' ] package [ brackets ]
-channel_group -> channel [ '/' subdir ]
-package      -> name [ version_part ]
-version_part -> version_expr [ (' ' | '=') build ]
-version_expr -> or_expr
-or_expr      -> and_expr ('|' and_expr)*
-and_expr     -> clause (',' clause)*
-clause       -> [ version_op ] version_literal
-              | '(' or_expr ')'
-version_op   -> '==' | '!=' | '~=' | '<=' | '>=' | '<' | '>' | '='
-name         -> name_char+
-name_char    -> letter | digit | '_' | '.' | '-' | '*'
-build        -> build_char+
-build_char   -> ? any char except whitespace, '=', ',', '|', '[', ']', '(', ')' ?
-brackets     -> '[' kv ( (',' | ' ')? kv )* ']'
-kv           -> key '=' ( quoted | bare )
-quoted       -> "'" ... "'" | '"' ... '"'
+matchspec   = ws? channel? package brackets? ws? comment? end  # whole spec
+channel     = channel_atom+ "::" / "::"                        # conda-forge/linux-64::
+channel_atom = text / string / "/"                             # conda-forge / linux-64
+
+package     = name version?                                    # numpy>=1.21,<2=py312*
+name        = ~r"[A-Za-z0-9_.\-*]+"                            # numpy
+version     = fuzzy / spaced / direct                          # >=1.21,<2
+fuzzy       = eq version_field build?                          # numpy=1.21
+spaced      = ws version_field? build?                         # numpy >=1.21,<2
+direct      = operator field_atom* build?                      # >=1.21,<2=py312*
+version_field = eq? field_atom+                                # >=1.21,<2
+build       = (eq / ws) build_field                            # =py312*
+build_field = eq? field_atom+                                  # py312*
+operator    = "==" / "~=" / "!=" / "<=" / ">=" / "<" / ">"     # >=
+eq          = "=" !"="                                         # bare =
+
+brackets    = "[" separator? bracket_item (separator bracket_item)* separator? "]"
+bracket_item = key eq value                                    # build=py312
+key         = key_atom+                                        # build
+value       = value_atom+                                      # py312
+
+field_atom  = text / string / "/" / "(" / ")" / "," / "|" / "]"
+            / operator / one_char_op
+key_atom    = text / string / "/" / "(" / ")" / "|" / operator / one_char_op
+value_atom  = text / string / "/" / "(" / ")" / "|" / "[" / "="
+            / operator / one_char_op
+one_char_op = "<" / ">" / "!" / "~"
+
+text        = ~r"(?:[^#/\[\](),|<>!~='\"\s:]|:(?!:))+"         # numpy, py312*
+string      = ~r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\""       # "quoted value"
+ws          = ~r"[ \t\r\n]+"                                   # separating whitespace
+separator   = ~r"[ \t\r\n,]+"                                  # spaces and/or commas
+comment     = ~r"#[\s\S]*"                                     # trailing # comment
+end         = !~r"[\s\S]"                                      # end of input
 ```
 
 `channel` is a channel name, URL, or glob. `subdir` is a known subdir
-identifier or `*`.
+identifier or `*`; the shared assembly step splits a trailing
+`/subdir` off the channel after parsing.
 
 - Version expressions stay verbatim; the parsers check for balanced parentheses
   and incomplete trailing operators. `VersionSpec` interpretation is out of
