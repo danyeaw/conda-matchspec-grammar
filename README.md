@@ -5,34 +5,21 @@ MatchSpec syntax. This repository contains eight parsers that share one
 normalization layer, with one directory per parser under
 `conda_matchspec_grammar/parsers/`:
 
-- `conda_matchspec_grammar/parsers/handwritten_peg/parser.py`: a handwritten,
-  single-pass, character-level PEG parser. It is the baseline the other front
-  ends are compared against.
-- `conda_matchspec_grammar/parsers/lark_custom_lexer/parser.py`: a Lark front
-  end that drives `parsers/lark_custom_lexer/grammar.lark` in LALR mode through
-  a custom lexer.
-- `conda_matchspec_grammar/parsers/lark_contextual_lexer/parser.py`: a
-  grammar-only Lark front end that drives
-  `parsers/lark_contextual_lexer/grammar.lark` with Lark's generated contextual
-  lexer.
-- `conda_matchspec_grammar/parsers/regex/parser.py`: a regex-driven front end
-  that extracts the same fields with compiled regular expressions.
-- `conda_matchspec_grammar/parsers/parsimonious/parser.py`: a scannerless PEG
-  front end that drives `parsers/parsimonious/grammar.peg` with the interpretive
-  `parsimonious` library.
-- `conda_matchspec_grammar/parsers/tatsu/parser.py`: a scannerless PEG front end
-  that drives `parsers/tatsu/grammar.tatsu`, compiled by `TatSu` into a packrat
-  parser.
-- `conda_matchspec_grammar/parsers/pegen/parser.py`: a Pegen front end that
-  drives the PEG grammar in `parsers/pegen/grammar.pegen` through the parser
-  generated in `parsers/pegen/generated.py`.
-- `conda_matchspec_grammar/parsers/peg_codegen/parser.py`: a scannerless PEG
-  front end that drives `parsers/peg_codegen/generated.py`, generated from
-  `parsers/parsimonious/grammar.peg` with no parser-library dependency.
-- `conda_matchspec_grammar/tokenizer.py`: the shared lexer for the custom-lexer
-  Lark, regex, and Pegen front ends.
-- `conda_matchspec_grammar/assembly.py`: the field validation, fuzzy `=`
-  promotion, channel/subdir split, and bracket promotion all eight parsers use.
+| Parser | Front end | Grammar / source | Notes |
+| --- | --- | --- | --- |
+| `handwritten_peg` | Handwritten, single-pass, character-level PEG | `parser.py` | Baseline the other front ends are compared against |
+| `lark_custom_lexer` | Lark LALR with a custom lexer | `grammar.lark` | Uses the shared `tokenize()` |
+| `lark_contextual_lexer` | Lark LALR with Lark's generated contextual lexer | `grammar.lark` | Grammar-only, with no Python token rewriting |
+| `regex` | Compiled regular expressions | `parser.py` | Follows conda's own regex pipeline |
+| `parsimonious` | Scannerless PEG, interpretive | `grammar.peg` | Parses raw text with no separate lexer |
+| `tatsu` | Scannerless PEG, packrat | `grammar.tatsu` | Compiled by TatSu |
+| `pegen` | Token-level PEG | `grammar.pegen` (compiled to `generated.py`) | Generated ahead of time with `python -m pegen` |
+| `peg_codegen` | Scannerless PEG, generated | `generated.py` (from `parsimonious/grammar.peg`) | No parser-library dependency |
+
+Two shared modules sit beside the parser directories. `tokenizer.py` is the
+lexer used by the custom-lexer Lark, regex, and Pegen front ends.
+`assembly.py` holds the field validation, fuzzy `=` promotion, channel/subdir
+split, and bracket promotion that all eight parsers use.
 
 All eight return the same `MatchSpec` named tuple. Version expressions stay
 uninterpreted strings, and `[key=value]` pairs other than `channel`, `subdir`,
@@ -276,27 +263,27 @@ pytest benchmarks -m benchmark --benchmark-only
 you want the eight-way comparison and the timings in one pass.
 
 Add `--benchmark-json=.benchmark/results.json` (ignored by git) to keep the raw
-results. The custom-lexer Lark entry includes a one-time grammar construction on
-first use. It also does work the other front ends do not: the lexer rebuilds the
-token stream through four normalization passes, converts every token into a
-`lark.Token` with source positions, builds a parse tree, and then walks that
-tree again in `MatchSpecTransformer`. The grammar itself is a small part of the
-cost.
+results. The custom-lexer Lark front end includes a one-time grammar
+construction on first use. It also does work the other front ends do not: the
+lexer rebuilds the token stream through four normalization passes, converts every
+token into a `lark.Token` with source positions, builds a parse tree, and then
+walks that tree again in `MatchSpecTransformer`. The grammar itself is a small
+part of the cost.
 
-The contextual-lexer entry uses Lark's generated contextual lexer and a larger
-parse table than the custom-lexer grammar. It also builds a parse tree and walks
-it through `PureMatchSpecTransformer`.
+The contextual-lexer front end uses Lark's generated contextual lexer and a
+larger parse table than the custom-lexer grammar. It also builds a parse tree and
+walks it through `PureMatchSpecTransformer`.
 
-The parsimonious and TatSu entries compile their grammar on first use and then
-build a parse tree (parsimonious) or an AST (TatSu) and walk it with a visitor
-or semantics class. Parsimonious is interpretive, but in this scannerless
-configuration TatSu is the slowest entry: its packrat parser and per-rule AST
-machinery cost more than parsimonious's single tree walk. That is a measured
-result for these grammars, not a general claim about the two libraries. The
-Pegen parser is generated ahead of time, so it has no compile step; benchmark
-warm-up absorbs the one-time compile for the other two.
+Parsimonious and TatSu compile their grammar on first use and then build a parse
+tree (parsimonious) or an AST (TatSu) and walk it with a visitor or semantics
+class. Parsimonious is interpretive, but in this scannerless configuration TatSu
+is the slowest parser: its packrat parser and per-rule AST machinery cost more
+than parsimonious's single tree walk. The result is specific to these grammars
+and may not hold for other grammars. The Pegen parser is generated ahead of
+time, so it has no compile step; benchmark warm-up absorbs the one-time compile
+for the other two.
 
-The PEG codegen entry is generated ahead of time and runs each rule as direct
+The PEG codegen parser is generated ahead of time and runs each rule as direct
 Python control flow, without a parse tree, visitor, or parser runtime. Its
 benchmark cost is the scannerless matcher plus the shared assembly step.
 
