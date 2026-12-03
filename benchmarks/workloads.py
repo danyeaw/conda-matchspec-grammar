@@ -1,4 +1,4 @@
-"""Deterministic workloads for profiling the recursive-descent parser.
+"""Deterministic workloads for profiling the single-pass reference parser.
 
 The benchmark pool in :mod:`benchmarks.spec_pool` mixes accepted and rejected
 specs and spans many syntax shapes.  This module slices that pool into the

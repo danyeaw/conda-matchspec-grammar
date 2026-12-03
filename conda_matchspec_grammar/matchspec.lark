@@ -1,8 +1,9 @@
 // Lark grammar for conda's MatchSpec, built with parser="lalr".
 //
 // Every terminal is supplied by MatchSpecLexer in lark_parser.py, which wraps
-// the tokenizer in matchspec.py. Reusing that tokenizer means quoting, escaping,
-// comments, and the channel group match the handwritten parser.
+// the shared tokenizer in tokenizer.py. Reusing that tokenizer means quoting,
+// escaping, comments, and the channel group match the single-pass reference
+// parser.
 //
 // Whitespace is a real token: MatchSpec gives it meaning (`foo ==1.2.*` is
 // accepted, `foo == 1.2.*` is not). Do not add %ignore.

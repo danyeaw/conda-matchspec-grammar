@@ -1,7 +1,7 @@
 """Uncached parser callables used by the benchmarks.
 
-The recursive-descent, regex, parsimonious, TatSu, Pegen, and fast PEG front
-ends cache parse results, so the benchmarks call their private
+The single-pass reference parser, regex, parsimonious, TatSu, Pegen, and fast PEG
+front ends cache parse results, so the benchmarks call their private
 ``_parse_uncached`` functions instead of the public wrappers.
 """
 

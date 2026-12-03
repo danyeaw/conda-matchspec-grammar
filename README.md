@@ -4,8 +4,8 @@
 MatchSpec syntax. This repository contains eight parsers that share one
 normalization layer:
 
-- `conda_matchspec_grammar/matchspec.py`: a tokenizer and recursive-descent
-  parser. It is the reference implementation.
+- `conda_matchspec_grammar/matchspec.py`: a single-pass, character-level parser.
+  It is the reference implementation.
 - `conda_matchspec_grammar/lark_parser.py`: a Lark front end that drives
   `conda_matchspec_grammar/matchspec.lark` in LALR mode through a custom lexer.
 - `conda_matchspec_grammar/pure_lark_parser.py`: a grammar-only Lark front end
@@ -26,6 +26,8 @@ normalization layer:
   that drives `conda_matchspec_grammar/matchspec_fast_peg_parser.py`, generated
   from `conda_matchspec_grammar/matchspec.peg` with no parser-library
   dependency.
+- `conda_matchspec_grammar/tokenizer.py`: the shared lexer for the LALR, regex,
+  and Pegen front ends.
 - `conda_matchspec_grammar/assembly.py`: the field validation, fuzzy `=`
   promotion, channel/subdir split, and bracket promotion all eight parsers use.
 
@@ -70,15 +72,16 @@ identifier or `*`.
   to the named-tuple fields. Other pairs stay in `brackets`.
 - A positional build containing whitespace, `=`, `,`, `|`, `[`, `]`, `(`, or
   `)` is rejected. Builds promoted from brackets are not re-validated.
-- The handwritten and regex parsers cache immutable fields by input string, then
-  return a new `MatchSpec` and `brackets` dict on each call.
+- The single-pass reference parser and the regex parser cache immutable fields
+  by input string, then return a new `MatchSpec` and `brackets` dict on each
+  call.
 
 ### The LALR front end
 
 `matchspec.lark` declares every terminal and is built with `parser="lalr"`. The
-terminals come from `MatchSpecLexer`, which wraps the same `tokenize()` the
-handwritten parser uses, so quoting, escapes, comments, and the `::` channel
-group behave the same in both parsers.
+terminals come from `MatchSpecLexer`, which wraps the shared `tokenize()` in
+`tokenizer.py`, so quoting, escapes, comments, and the `::` channel group behave
+the same as in the single-pass reference parser.
 
 The grammar keeps whitespace as a token because MatchSpec gives it meaning:
 `foo ==1.2.*` is accepted while `foo == 1.2.*` is not. The lexer also normalizes
@@ -86,7 +89,7 @@ the token stream before parsing:
 
 - leading and trailing whitespace is dropped;
 - the token run before the first `::` becomes one `CHANNEL` token, with the same
-  whitespace rejections as the handwritten parser;
+  whitespace rejections as the single-pass reference parser;
 - runs of commas and spaces between bracket items become a single `COMMA`, and
   whitespace immediately before `[` is dropped.
 
@@ -114,8 +117,8 @@ as the other front ends.
 
 Channel atoms are limited to text, slashes, and quoted strings. The pure grammar
 rejects channels that contain operators or brackets, such as `a=1::pkg`, even
-though the handwritten parser accepts them. No such channel appears in the test
-pool.
+though the single-pass reference parser accepts them. No such channel appears in
+the test pool.
 
 ### The regex front end
 
@@ -123,7 +126,7 @@ pool.
 the CEP 29 language. It strips the comment, splits the first unquoted `::`
 channel group, and splits the first unquoted `[...]` section. Compiled regular
 expressions then tokenize the package text and the bracket body with the same
-token kinds the handwritten tokenizer produces, so the whitespace-sensitive
+token kinds `tokenizer.py` produces, so the whitespace-sensitive
 separator rules (`foo ==1.2` is accepted while `foo == 1.2` is not) and the
 quoted-value rules match the reference parser. Raw pieces go to the same
 `assembly.build_matchspec()` call as the other front ends.
@@ -159,7 +162,8 @@ public wrapper uses the same `lru_cache` API as the other front ends.
 `matchspec.pegen` is a token-level PEG port of the rules in `matchspec.peg` and
 `matchspec_pure.lark`. It is compiled ahead of time with `python -m pegen`, and
 the generated `GeneratedParser` class lives in `matchspec_parser.py`.
-`MatchSpecTokenizer` feeds that parser from the shared MatchSpec tokenizer: text
+`MatchSpecTokenizer` feeds that parser from the shared tokenizer in
+`tokenizer.py`: text
 becomes `NAME`, whitespace becomes `NEWLINE`, quoted strings become `STRING`,
 and operators and punctuation become `OP` tokens whose string is the literal
 punctuation. Whitespace is never skipped, so the grammar preserves the
@@ -231,9 +235,10 @@ Run the suite with `pytest`. `pytest.ini` restricts the default run to `tests`,
 so the benchmarks are not collected. The `tests/data` directory contains four
 lists of specs: those conda 25.7 accepts and rejects, plus cases the list's
 author thinks conda gets wrong in each direction. `tests/test_grammar_data.py`
-runs the handwritten parser against these lists, with known divergences as
-strict xfails. `tests/test_parity.py` runs all eight parsers over the corpus and
-all four data files and requires identical accept/reject decisions and fields.
+runs the single-pass reference parser against these lists, with known
+divergences as strict xfails. `tests/test_parity.py` runs all eight parsers over
+the corpus and all four data files and requires identical accept/reject decisions
+and fields.
 `tests/test_lark_parser.py` covers the hybrid lexer, the LALR grammar, and error
 wrapping. `tests/test_pure_lark_parser.py` covers the pure grammar's parser
 construction, whitespace significance, channels, and bracket separators.

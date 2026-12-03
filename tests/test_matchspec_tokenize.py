@@ -1,4 +1,4 @@
-from conda_matchspec_grammar.matchspec import (
+from conda_matchspec_grammar.tokenizer import (
     CHANNEL_SEP,
     LBRACKET,
     OP,

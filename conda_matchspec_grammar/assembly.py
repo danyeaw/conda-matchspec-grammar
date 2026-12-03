@@ -1,6 +1,6 @@
 """Shared MatchSpec assembly used by every parser front end.
 
-The recursive-descent parser in :mod:`conda_matchspec_grammar.matchspec`, the
+The single-pass parser in :mod:`conda_matchspec_grammar.matchspec`, the
 Lark front ends, the regex front end, and the parsimonious and TatSu PEG front
 ends all collect the same raw pieces: an optional channel, a package name, an
 optional positional version and build, and a list of ``[key=value]`` pairs.

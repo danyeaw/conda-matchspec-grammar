@@ -1,205 +1,143 @@
-"""A standalone recursive-descent MatchSpec parser.
+"""A single-pass MatchSpec parser.
 
 The parser implements the MatchSpec syntax from CEP 29:
 https://github.com/conda/ceps/blob/main/cep-0029.md
 
-It tokenizes the input, parses the channel/subdir group, the positional
-``name [version [build]]`` group, and the trailing ``[key=value, ...]`` group
-into a :class:`MatchSpec` named tuple. Version expressions are kept as
-uninterpreted strings so that ``VersionSpec`` handling stays out of scope.
+It scans the input once with a character cursor and parses the optional
+channel/subdir group, the positional ``name [version [build]]`` group, and the
+trailing ``[key=value, ...]`` group into a :class:`MatchSpec` named tuple.
+Version expressions are kept as uninterpreted strings so that ``VersionSpec``
+handling stays out of scope.
+
+The grammar is::
+
+    matchspec     -> [ channel_group '::' ] package [ brackets ]
+    channel_group -> channel [ '/' subdir ]
+    package       -> name [ version_part ]
+    version_part  -> version_expr [ (' ' | '=') build ]
+    brackets      -> '[' [ kv ( (',' | ' ')? kv )* ] ']'
+
+:mod:`conda_matchspec_grammar.tokenizer` supplies the token stream used by the
+LALR, regex, and Pegen front ends. This module does not tokenize; it reads raw
+characters directly.
 """
 
 import re
 from functools import lru_cache
-from typing import NamedTuple
+from typing import NoReturn
 
 from .assembly import (
     NAME_RE,
-    ONE_CHAR_OPS,
-    TWO_CHAR_OPS,
     InvalidMatchSpec,
     MatchSpec,
     build_matchspec,
 )
 
-__all__ = ["InvalidMatchSpec", "MatchSpec", "Token", "parse_matchspec", "tokenize"]
+__all__ = ["InvalidMatchSpec", "MatchSpec", "parse_matchspec"]
 
-
-class Token(NamedTuple):
-    kind: str
-    value: str
-    start: int = 0
-    end: int = 0
-
-
-RawToken = tuple[str, str, int, int]
-
-
-class TokenList(list[Token]):
-    """Token list that records the first channel separator, if any."""
-
-    channel_sep: int | None = None
-
-
-class RawTokenList(list[RawToken]):
-    """Compact token list used by the parser."""
-
-    channel_sep: int | None = None
-
-
-CHANNEL_SEP = "CHANNEL_SEP"
-SLASH = "SLASH"
-LBRACKET = "LBRACKET"
-RBRACKET = "RBRACKET"
-LPAREN = "LPAREN"
-RPAREN = "RPAREN"
-COMMA = "COMMA"
-PIPE = "PIPE"
-OP = "OP"
-STRING = "STRING"
-TEXT = "TEXT"
-WS = "WS"
-
-STRUCTURAL = {
-    "/": SLASH,
-    "[": LBRACKET,
-    "]": RBRACKET,
-    "(": LPAREN,
-    ")": RPAREN,
-    ",": COMMA,
-    "|": PIPE,
-}
-
-VERSION_START_OPS = TWO_CHAR_OPS + ("<", ">")
-
-ONE_CHAR_OPS_SET = frozenset(ONE_CHAR_OPS)
-TWO_CHAR_OPS_SET = frozenset(TWO_CHAR_OPS)
-TWO_CHAR_START_CHARS = frozenset("=!~<>:")
-TEXT_STOP = set("#/[](),|<>!~='\" \t\r\n")
-TEXT_STOP_RE = re.compile(f"[{''.join(re.escape(char) for char in sorted(TEXT_STOP))}]")
-
-
-def _tokenize_raw(spec: str) -> RawTokenList:
-    tokens = RawTokenList()
-    i = 0
-    size = len(spec)
-    while i < size:
-        char = spec[i]
-
-        if char == "#":
-            break
-
-        if char.isspace():
-            start = i
-            while i < size and spec[i].isspace():
-                i += 1
-            tokens.append((WS, spec[start:i], start, i))
-            continue
-
-        if char in TWO_CHAR_START_CHARS:
-            two = spec[i : i + 2]
-            if two == "::":
-                if tokens.channel_sep is None:
-                    tokens.channel_sep = len(tokens)
-                tokens.append((CHANNEL_SEP, two, i, i + 2))
-                i += 2
-                continue
-            if two in TWO_CHAR_OPS_SET:
-                tokens.append((OP, two, i, i + 2))
-                i += 2
-                continue
-
-        if char in STRUCTURAL:
-            tokens.append((STRUCTURAL[char], char, i, i + 1))
-            i += 1
-            continue
-
-        if char in ONE_CHAR_OPS_SET:
-            tokens.append((OP, char, i, i + 1))
-            i += 1
-            continue
-
-        if char in "'\"":
-            quote = char
-            start = i
-            i += 1
-            value: list[str] = []
-            while i < size and spec[i] != quote:
-                if spec[i] == "\\" and i + 1 < size:
-                    value.append(spec[i + 1])
-                    i += 2
-                else:
-                    value.append(spec[i])
-                    i += 1
-            if i >= size:
-                raise InvalidMatchSpec(f"unterminated quoted value in {spec!r}")
-            i += 1
-            tokens.append((STRING, "".join(value), start, i))
-            continue
-
-        start = i
-        stop = TEXT_STOP_RE.search(spec, i)
-        end = stop.start() if stop is not None else size
-        channel_sep = spec.find("::", i)
-        if channel_sep != -1 and channel_sep < end:
-            end = channel_sep
-        if end == start:
-            raise InvalidMatchSpec(f"unexpected character {spec[i]!r} in {spec!r}")
-        i = end
-        tokens.append((TEXT, spec[start:i], start, i))
-
-    return tokens
-
-
-def tokenize(spec: str) -> TokenList:
-    """Split a MatchSpec string into tokens, dropping ``#`` comments."""
-    raw = _tokenize_raw(spec)
-    tokens = TokenList()
-    tokens.channel_sep = raw.channel_sep
-    append = tokens.append
-    new_token = tuple.__new__
-    for raw_token in raw:
-        append(new_token(Token, raw_token))
-    return tokens
+_ATTACHED_VERSION_STARTS = ("!=", "~=", "<=", ">=", "<", ">")
+_WS_RE = re.compile(r"\s*")
+_WS_CHAR_RE = re.compile(r"\s")
+_SPECIAL_RE = re.compile(r"[#\"':]")
+_ATOM_STOP_RE = re.compile(r"[\s#/\[\](),\|\<>!~='\"]")
+_VERSION_STOP_RE = re.compile(r"[\s\[='\"]")
+_KEY_STOP_RE = re.compile(r"[\s,\]=]|['\"]")
+_VALUE_STOP_RE = re.compile(r"[\s,\]]|['\"]")
 
 
 class Parser:
-    """Recursive-descent parser over a token list."""
+    """Character-level parser over one MatchSpec string."""
 
-    __slots__ = ("channel_sep", "pos", "size", "source", "tokens")
+    __slots__ = ("channel_sep", "end", "pos", "source", "text")
 
-    def __init__(self, tokens: RawTokenList, source: str) -> None:
-        self.tokens = tokens
+    source: str
+    text: str
+    pos: int
+    end: int
+    channel_sep: int | None
+
+    def __init__(self, source: str) -> None:
         self.source = source
         self.pos = 0
-        self.size = len(tokens)
-        self.channel_sep = tokens.channel_sep
+        self.channel_sep = None
 
-    def current(self) -> RawToken | None:
-        if self.pos < self.size:
-            return self.tokens[self.pos]
+        if (
+            "#" not in source
+            and "::" not in source
+            and "'" not in source
+            and '"' not in source
+        ):
+            self.text = source
+            self.end = len(source)
+            return
+
+        index = 0
+        size = len(source)
+        while True:
+            match = _SPECIAL_RE.search(source, index)
+            if match is None:
+                index = size
+                break
+            index = match.start()
+            char = source[index]
+            if char == "#":
+                break
+            if char in "'\"":
+                quote = char
+                start = index
+                index += 1
+                while index < size and source[index] != quote:
+                    if source[index] == "\\" and index + 1 < size:
+                        index += 2
+                    else:
+                        index += 1
+                if index >= size:
+                    raise InvalidMatchSpec(
+                        f"unterminated quoted value at position {start} in {source!r}"
+                    )
+                index += 1
+                continue
+            if not source.startswith("::", index):
+                index += 1
+                continue
+            if self.channel_sep is None:
+                self.channel_sep = index
+            index += 2
+
+        self.text = source[:index]
+        self.end = len(self.text)
+
+    def peek(self, offset: int = 0) -> str | None:
+        index = self.pos + offset
+        if index < self.end:
+            return self.text[index]
         return None
 
     def skip_ws(self) -> None:
-        tokens = self.tokens
-        pos = self.pos
-        size = self.size
-        while pos < size and tokens[pos][0] == WS:
-            pos += 1
-        self.pos = pos
+        match = _WS_RE.match(self.text, self.pos)
+        if match is not None:
+            self.pos = match.end()
+
+    def consume(self, char: str) -> bool:
+        if self.pos < self.end and self.text[self.pos] == char:
+            self.pos += 1
+            return True
+        return False
+
+    def error(self, message: str) -> NoReturn:
+        raise InvalidMatchSpec(
+            f"{message} at position {self.pos} in {self.source!r}"
+        )
 
     def parse(self) -> MatchSpec:
         self.skip_ws()
-        channel = self.parse_channel_group()
-        name, version, build, fuzzy_version = self.parse_package()
-        brackets = self.parse_brackets()
+        channel = self.channel_group()
+        name, version, build, fuzzy_version = self.package()
+        brackets = self.brackets()
 
         self.skip_ws()
-        token = self.current()
-        if token is not None:
-            raise InvalidMatchSpec(
-                f"unexpected token {token[1]!r} after package in {self.source!r}"
-            )
+        if self.pos < self.end:
+            self.error(f"unexpected token {self.text[self.pos :]!r} after package")
 
         return build_matchspec(
             channel,
@@ -212,99 +150,148 @@ class Parser:
             name_validated=True,
         )
 
-    def parse_channel_group(self) -> str | None:
-        index = self.channel_sep
-        if index is None:
+    def channel_group(self) -> str | None:
+        separator = self.channel_sep
+        if separator is None:
             return None
-        channel_tokens = self.tokens[self.pos : index]
-        self.pos = index + 1
-        next_token = self.current()
-        if any(t[0] == WS for t in channel_tokens) or (
-            next_token is not None and next_token[0] == WS
-        ):
-            raise InvalidMatchSpec(f"whitespace in channel group in {self.source!r}")
-        channel_text = "".join(t[1] for t in channel_tokens)
+
+        raw = self.text[self.pos : separator]
+        if "'" in raw or '"' in raw:
+            parts: list[str] = []
+            index = self.pos
+            while index < separator:
+                char = self.text[index]
+                if char in "'\"":
+                    self.pos = index
+                    parts.append(self.quoted())
+                    index = self.pos
+                    continue
+                if char.isspace():
+                    self.pos = index
+                    self.error("whitespace in channel group")
+                parts.append(char)
+                index += 1
+            channel_text = "".join(parts)
+        else:
+            match = _WS_CHAR_RE.search(raw)
+            if match is not None:
+                self.pos += match.start()
+                self.error("whitespace in channel group")
+            channel_text = raw
+
+        self.pos = separator + 2
+        if self.pos < self.end and _WS_CHAR_RE.match(self.text, self.pos) is not None:
+            self.error("whitespace in channel group")
         return channel_text or None
 
-    def parse_package(self) -> tuple[str, str | None, str | None, bool]:
+    def package(self) -> tuple[str, str | None, str | None, bool]:
         self.skip_ws()
-        token = self.current()
-        if token is None:
-            raise InvalidMatchSpec(f"no package name found in {self.source!r}")
-        if token[0] != TEXT or not NAME_RE.match(token[1]):
-            raise InvalidMatchSpec(
-                f"invalid package name {token[1]!r} in {self.source!r}"
-            )
-        name = token[1]
-        self.pos += 1
+        if self.pos >= self.end:
+            self.error("no package name found")
 
-        token = self.current()
-        if token is not None and token[0] == LBRACKET:
+        start = self.pos
+        name = self.read_atom()
+        if not name:
+            self.error(f"invalid package name {self.text[start : start + 1]!r}")
+        if not NAME_RE.match(name):
+            self.error(f"invalid package name {name!r}")
+
+        if self.pos >= self.end or self.text[self.pos] == "[":
             return name, None, None, False
 
-        version: str | None = None
-        build: str | None = None
-
-        token = self.current()
-        has_version = False
-        sep_was_equals = False
-        if token is not None and token[0] == WS:
+        fuzzy_version = False
+        if self.text[self.pos].isspace():
             self.skip_ws()
-            token = self.current()
-            has_version = token is not None and token[0] != LBRACKET
-        elif token is not None and token[0] == OP and token[1] == "=":
-            self.pos += 1
-            has_version = True
-            sep_was_equals = True
-        elif token is not None and token[0] == OP and token[1] in VERSION_START_OPS:
-            has_version = True
-
-        if not has_version:
+            if self.pos >= self.end or self.text[self.pos] == "[":
+                return name, None, None, False
+        elif self.text[self.pos] == "=":
+            if not self.text.startswith("==", self.pos):
+                self.pos += 1
+                fuzzy_version = True
+        elif not self.text.startswith(_ATTACHED_VERSION_STARTS, self.pos):
             return name, None, None, False
 
-        version, separator = self.read_field()
+        version, separator = self.version_part()
         if version is None:
-            raise InvalidMatchSpec(f"missing version after '=' in {self.source!r}")
+            self.error("missing version after '='")
 
         self.consume_separator(separator)
-        token = self.current()
-        if separator == "equals" and (token is None or token[0] in (LBRACKET, WS)):
-            raise InvalidMatchSpec(f"missing build after '=' in {self.source!r}")
-        if token is not None and token[0] not in (LBRACKET, WS):
-            build, separator = self.read_field()
+        if separator == "equals" and (
+            self.pos >= self.end
+            or self.text[self.pos] == "["
+            or self.text[self.pos].isspace()
+        ):
+            self.error("missing build after '='")
+
+        build: str | None = None
+        if (
+            self.pos < self.end
+            and self.text[self.pos] != "["
+            and not self.text[self.pos].isspace()
+        ):
+            build, separator = self.version_part()
             if build is not None:
                 self.consume_separator(separator)
-                token = self.current()
-                if token is not None and token[0] not in (LBRACKET, WS):
-                    raise InvalidMatchSpec(
-                        f"too many positional fields in {self.source!r}"
-                    )
-                if separator == "equals" and (token is None or token[0] == LBRACKET):
-                    raise InvalidMatchSpec(
-                        f"missing build after '=' in {self.source!r}"
-                    )
+                if (
+                    self.pos < self.end
+                    and self.text[self.pos] != "["
+                    and not self.text[self.pos].isspace()
+                ):
+                    self.error("too many positional fields")
+                if separator == "equals" and (
+                    self.pos >= self.end or self.text[self.pos] == "["
+                ):
+                    self.error("missing build after '='")
 
-        return name, version, build, sep_was_equals
+        return name, version, build, fuzzy_version
 
-    def read_field(self) -> tuple[str | None, str | None]:
-        tokens = self.tokens
-        pos = self.pos
-        size = self.size
+    def read_atom(self) -> str:
+        start = self.pos
+        match = _ATOM_STOP_RE.search(self.text, start)
+        stop = match.start() if match is not None else self.end
+        channel_sep = self.text.find("::", start)
+        if channel_sep != -1 and channel_sep < stop:
+            stop = channel_sep
+        self.pos = stop
+        return self.text[start:stop]
+
+    def version_part(self) -> tuple[str | None, str | None]:
         parts: list[str] = []
         separator: str | None = None
-        while pos < size:
-            token = tokens[pos]
-            if token[0] == WS:
+        while self.pos < self.end:
+            match = _VERSION_STOP_RE.search(self.text, self.pos)
+            if match is None:
+                parts.append(self.text[self.pos : self.end])
+                self.pos = self.end
+                break
+            index = match.start()
+            if index > self.pos:
+                parts.append(self.text[self.pos : index])
+                self.pos = index
+            char = self.text[self.pos]
+            if char.isspace():
                 separator = "space"
                 break
-            if token[0] == LBRACKET:
+            if char == "[":
                 break
-            if token[0] == OP and token[1] == "=" and parts:
-                separator = "equals"
-                break
-            parts.append(token[1])
-            pos += 1
-        self.pos = pos
+            if char in "'\"":
+                parts.append(self.quoted())
+                continue
+            previous = self.text[self.pos - 1] if self.pos else ""
+            if previous in "!~<>":
+                parts.append("=")
+                self.pos += 1
+                continue
+            if self.text.startswith("==", self.pos):
+                parts.append("==")
+                self.pos += 2
+                continue
+            if not parts:
+                parts.append("=")
+                self.pos += 1
+                continue
+            separator = "equals"
+            break
         if not parts:
             return None, separator
         return "".join(parts), separator
@@ -313,97 +300,125 @@ class Parser:
         if separator == "space":
             self.skip_ws()
         elif separator == "equals":
-            token = self.current()
-            if token is None or token[0] != OP or token[1] != "=":
-                raise InvalidMatchSpec(f"expected '=' separator in {self.source!r}")
+            if self.pos >= self.end or self.text[self.pos] != "=":
+                self.error("expected '=' separator")
             self.pos += 1
 
-    def parse_brackets(self) -> list[tuple[str, str]]:
-        tokens = self.tokens
-        size = self.size
-        pos = self.pos
-        while pos < size and tokens[pos][0] == WS:
-            pos += 1
-        if pos >= size or tokens[pos][0] != LBRACKET:
-            self.pos = pos
+    def brackets(self) -> list[tuple[str, str]]:
+        self.skip_ws()
+        if self.pos >= self.end or self.text[self.pos] != "[":
             return []
 
-        pos += 1
+        self.pos += 1
         brackets: list[tuple[str, str]] = []
         while True:
-            while pos < size and tokens[pos][0] == WS:
-                pos += 1
-            if pos >= size:
-                raise InvalidMatchSpec(f"unclosed '[' in {self.source!r}")
-            token = tokens[pos]
-            if token[0] == RBRACKET:
-                pos += 1
+            self.skip_ws()
+            if self.pos >= self.end:
+                self.error("unclosed '['")
+            char = self.text[self.pos]
+            if char == "]":
+                self.pos += 1
                 break
-            if token[0] == COMMA:
-                pos += 1
+            if char == ",":
+                self.pos += 1
                 continue
 
             key_parts: list[str] = []
             while True:
-                if pos >= size:
-                    raise InvalidMatchSpec(f"unclosed '[' in {self.source!r}")
-                token = tokens[pos]
-                if token[0] == OP and token[1] == "=":
-                    break
-                if token[0] in (WS, COMMA, RBRACKET):
-                    raise InvalidMatchSpec(
-                        f"key-value mismatch in brackets in {self.source!r}"
-                    )
-                key_parts.append(token[1])
-                pos += 1
+                match = _KEY_STOP_RE.search(self.text, self.pos)
+                if match is None:
+                    key_parts.append(self.text[self.pos : self.end])
+                    self.pos = self.end
+                    self.error("unclosed '['")
+                index = match.start()
+                if index > self.pos:
+                    key_parts.append(self.text[self.pos : index])
+                    self.pos = index
+                char = self.text[self.pos]
+                if char in "'\"":
+                    key_parts.append(self.quoted())
+                    continue
+                if char.isspace() or char in ",]":
+                    self.error("key-value mismatch in brackets")
+                previous = self.text[self.pos - 1] if self.pos else ""
+                if previous in "!~<>":
+                    key_parts.append("=")
+                    self.pos += 1
+                    continue
+                if self.text.startswith("==", self.pos):
+                    key_parts.append("==")
+                    self.pos += 2
+                    continue
+                break
             if not key_parts:
-                raise InvalidMatchSpec(f"missing key in brackets in {self.source!r}")
+                self.error("missing key in brackets")
             key = "".join(key_parts)
-            pos += 1
+            self.pos += 1
 
-            value: str | None = None
-            if pos >= size:
-                raise InvalidMatchSpec(f"unclosed '[' in {self.source!r}")
-            token = tokens[pos]
-            if token[0] == STRING:
-                value = token[1]
-                pos += 1
+            if self.pos >= self.end:
+                self.error("unclosed '['")
+            char = self.text[self.pos]
+            if char in "'\"":
+                value = self.quoted()
+                if value == "":
+                    self.error(f"missing value for {key!r}")
             else:
                 value_parts: list[str] = []
-                while pos < size:
-                    token = tokens[pos]
-                    if token[0] in (COMMA, WS, RBRACKET):
+                while self.pos < self.end:
+                    match = _VALUE_STOP_RE.search(self.text, self.pos)
+                    if match is None:
+                        value_parts.append(self.text[self.pos : self.end])
+                        self.pos = self.end
                         break
-                    value_parts.append(token[1])
-                    pos += 1
-                if value_parts:
-                    value = "".join(value_parts)
-            if value is None or value == "":
-                raise InvalidMatchSpec(f"missing value for {key!r} in {self.source!r}")
+                    index = match.start()
+                    if index > self.pos:
+                        value_parts.append(self.text[self.pos : index])
+                        self.pos = index
+                    if self.text[self.pos] in "'\"":
+                        value_parts.append(self.quoted())
+                        continue
+                    break
+                if not value_parts:
+                    self.error(f"missing value for {key!r}")
+                value = "".join(value_parts)
+                if value == "":
+                    self.error(f"missing value for {key!r}")
             brackets.append((key, value))
 
-            while pos < size and tokens[pos][0] == WS:
-                pos += 1
-            if pos < size and tokens[pos][0] == COMMA:
-                pos += 1
+            self.skip_ws()
+            if self.pos < self.end and self.text[self.pos] == ",":
+                self.pos += 1
 
-        while pos < size and tokens[pos][0] == WS:
-            pos += 1
-        if pos < size and tokens[pos][0] == LBRACKET:
-            raise InvalidMatchSpec(
-                f"multiple bracket sections not allowed in {self.source!r}"
-            )
+        self.skip_ws()
+        if self.pos < self.end and self.text[self.pos] == "[":
+            self.error("multiple bracket sections not allowed")
         if not brackets:
-            raise InvalidMatchSpec(
-                f"no key-value pairs found in brackets in {self.source!r}"
-            )
-        self.pos = pos
+            self.error("no key-value pairs found in brackets")
         return brackets
+
+    def quoted(self) -> str:
+        start = self.pos
+        quote = self.text[self.pos]
+        self.pos += 1
+        value: list[str] = []
+        while self.pos < self.end and self.text[self.pos] != quote:
+            char = self.text[self.pos]
+            if char == "\\" and self.pos + 1 < self.end:
+                value.append(self.text[self.pos + 1])
+                self.pos += 2
+            else:
+                value.append(char)
+                self.pos += 1
+        if self.pos >= self.end:
+            self.pos = start
+            self.error("unterminated quoted value")
+        self.pos += 1
+        return "".join(value)
 
 
 def _parse_uncached(spec: str) -> MatchSpec:
     """Parse a MatchSpec string without consulting the cache."""
-    return Parser(_tokenize_raw(spec), spec).parse()
+    return Parser(spec).parse()
 
 
 @lru_cache(maxsize=2048)

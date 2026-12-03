@@ -15,9 +15,9 @@
 // Whitespace is a real token because MatchSpec gives it meaning (`foo ==1.2.*`
 // is accepted while `foo == 1.2.*` is not). Do not add %ignore WS.
 //
-// Channel atoms are limited to TEXT, SLASH, and STRING. The handwritten
-// parser joins any token run before "::", so channels containing operators or
-// brackets (for example `a=1::pkg`) parse there but not here.
+// Channel atoms are limited to TEXT, SLASH, and STRING. The single-pass
+// reference parser joins any token run before "::", so channels containing
+// operators or brackets (for example `a=1::pkg`) parse there but not here.
 
 COMMENT.3: /[ \t\r\n]*#[\s\S]*/
 TRAILING_WS.2: /[ \t\r\n]+\Z/

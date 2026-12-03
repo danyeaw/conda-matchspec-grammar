@@ -1,10 +1,10 @@
 """A Lark front end for MatchSpec, using the grammar in ``matchspec.lark``.
 
 The grammar is built with ``parser="lalr"``. Every terminal is supplied by
-:class:`MatchSpecLexer`, which wraps :func:`conda_matchspec_grammar.matchspec.tokenize`
-so quoting, escaping, comments, and the channel group behave like the handwritten
-parser. The lexer normalizes the token stream so the grammar has no channel or
-subdir productions and no ambiguous whitespace rules.
+:class:`MatchSpecLexer`, which wraps :func:`conda_matchspec_grammar.tokenizer.tokenize`
+so quoting, escaping, comments, and the channel group behave like the single-pass
+reference parser. The lexer normalizes the token stream so the grammar has no
+channel or subdir productions and no ambiguous whitespace rules.
 """
 
 import os
@@ -16,7 +16,7 @@ from lark.exceptions import UnexpectedInput, VisitError
 from lark.lexer import Lexer
 
 from .assembly import InvalidMatchSpec, MatchSpec
-from .matchspec import (
+from .tokenizer import (
     CHANNEL_SEP,
     COMMA,
     LBRACKET,
@@ -140,7 +140,7 @@ def _to_lark_token(token: Token, source: str) -> LarkToken:
 
 
 class MatchSpecLexer(Lexer):
-    """Lark lexer over the matchspec tokenizer, using Lark's interface 0."""
+    """Lark lexer over the shared MatchSpec tokenizer, using Lark's interface 0."""
 
     __future_interface__ = 0
 

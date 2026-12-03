@@ -3,7 +3,7 @@
 The grammar is compiled ahead of time into the ``GeneratedParser`` class in
 ``matchspec_parser.py``. Every terminal is supplied by
 :class:`MatchSpecTokenizer`, which presents the tokens from
-:func:`conda_matchspec_grammar.matchspec.tokenize` to Pegen's parser: text
+:func:`conda_matchspec_grammar.tokenizer.tokenize` to Pegen's parser: text
 becomes ``NAME``, whitespace becomes ``NEWLINE``, quoted strings become
 ``STRING``, and operators and punctuation become ``OP`` tokens whose string is
 the literal punctuation. Whitespace is never skipped, so the grammar keeps
@@ -20,9 +20,9 @@ from functools import lru_cache
 from tokenize import TokenInfo
 
 from .assembly import InvalidMatchSpec, MatchSpec
-from .matchspec import STRING, TEXT, WS, Token, tokenize
 from .matchspec_parser import GeneratedParser
 from .pegen_support import ParsedMatchSpec, build as build_matchspec
+from .tokenizer import STRING, TEXT, WS, Token, tokenize
 
 
 def _position(source: str, offset: int) -> tuple[int, int]:

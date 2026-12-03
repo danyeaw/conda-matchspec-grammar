@@ -1,10 +1,10 @@
 """All MatchSpec front ends must agree on accept/reject decisions and fields.
 
-The handwritten parser in ``matchspec.py`` is the reference. This module runs it,
-the LALR front end, the regex front end, the pure-grammar LALR front end, and
-the parsimonious, TatSu, Pegen, and fast PEG front ends over the corpus and all
-four data files and compares the results field by field, including the brackets
-dict.
+The single-pass reference parser in ``matchspec.py`` is the reference. This
+module runs it, the LALR front end, the regex front end, the pure-grammar LALR
+front end, and the parsimonious, TatSu, Pegen, and fast PEG front ends over the
+corpus and all four data files and compares the results field by field, including
+the brackets dict.
 """
 
 from collections.abc import Callable

@@ -1,4 +1,4 @@
-"""Profile the recursive-descent MatchSpec parser.
+"""Profile the single-pass reference MatchSpec parser.
 
 The harness separates attribution from measurement.  Timing commands use
 ``time.perf_counter_ns`` with several rounds and report medians; profiler
@@ -25,7 +25,6 @@ import gc
 import platform
 import pstats
 import statistics
-import struct
 import sys
 import time
 import tracemalloc
@@ -39,7 +38,7 @@ if __package__ in (None, ""):
 
 from benchmarks import workloads
 from benchmarks.spec_pool import SPEC_POOL
-from conda_matchspec_grammar import matchspec, regex_parser
+from conda_matchspec_grammar import matchspec, regex_parser, tokenizer
 from conda_matchspec_grammar.matchspec import InvalidMatchSpec
 
 ROUNDS = 5
@@ -60,8 +59,7 @@ class _TokenSummary(NamedTuple):
 class _ChannelSummary(NamedTuple):
     calls: int
     specs_with_separator: int
-    tokens_scanned: int
-    slice_entries: int
+    characters_scanned: int
 
 
 class _Timer:
@@ -184,12 +182,12 @@ def _collect_token_summary(specs: Sequence[str]) -> _TokenSummary:
     untokenizable = 0
     for spec in specs:
         try:
-            spec_tokens = matchspec.tokenize(spec)
+            spec_tokens = tokenizer.tokenize(spec)
         except InvalidMatchSpec:
             untokenizable += 1
             continue
         tokens += len(spec_tokens)
-        ws_tokens += sum(1 for token in spec_tokens if token.kind == matchspec.WS)
+        ws_tokens += sum(1 for token in spec_tokens if token.kind == tokenizer.WS)
         per_spec.append(len(spec_tokens))
     return _TokenSummary(
         len(specs),
@@ -204,57 +202,34 @@ def _collect_token_summary(specs: Sequence[str]) -> _TokenSummary:
 def _collect_channel_summary(specs: Sequence[str]) -> _ChannelSummary:
     calls = 0
     specs_with_separator = 0
-    tokens_scanned = 0
-    slice_entries = 0
-    original = matchspec.Parser.parse_channel_group
+    characters_scanned = 0
+    original = matchspec.Parser.channel_group
 
     def wrapped(self: Any) -> str | None:
-        nonlocal calls, specs_with_separator, tokens_scanned, slice_entries
+        nonlocal calls, specs_with_separator, characters_scanned
         calls += 1
-        index = self.channel_sep
-        if index is not None:
+        if self.channel_sep is not None:
             specs_with_separator += 1
-            prefix = index - self.pos
-            tokens_scanned += prefix + 1
-            slice_entries += prefix
+            characters_scanned += self.channel_sep - self.pos
         return original(self)
 
-    matchspec.Parser.parse_channel_group = wrapped  # type: ignore[method-assign]
+    matchspec.Parser.channel_group = wrapped  # type: ignore[method-assign]
     try:
         for spec in specs:
             _attempt(matchspec._parse_uncached, spec)
     finally:
-        matchspec.Parser.parse_channel_group = original  # type: ignore[method-assign]
-    return _ChannelSummary(calls, specs_with_separator, tokens_scanned, slice_entries)
-
-
-def _collect_tokenize_calls(specs: Sequence[str]) -> int:
-    calls = 0
-    original = matchspec._tokenize_raw
-
-    def counted(spec: str) -> matchspec.RawTokenList:
-        nonlocal calls
-        calls += 1
-        return original(spec)
-
-    matchspec._tokenize_raw = counted
-    try:
-        for spec in specs:
-            _attempt(matchspec._parse_uncached, spec)
-    finally:
-        matchspec._tokenize_raw = original
-    return calls
+        matchspec.Parser.channel_group = original  # type: ignore[method-assign]
+    return _ChannelSummary(calls, specs_with_separator, characters_scanned)
 
 
 @contextmanager
 def _instrumented_parser() -> Iterator[dict[str, _Timer]]:
     names = (
-        "tokenize",
-        "Parser.parse",
-        "Parser.parse_channel_group",
-        "Parser.parse_package",
-        "Parser.read_field",
-        "Parser.parse_brackets",
+        "parse",
+        "channel_group",
+        "package",
+        "version_part",
+        "brackets",
         "build_matchspec",
     )
     timers = {name: _Timer() for name in names}
@@ -265,16 +240,11 @@ def _instrumented_parser() -> Iterator[dict[str, _Timer]]:
         setattr(target, name, timer.wrap(original))
         patches.append((target, name, original))
 
-    patch(matchspec, "_tokenize_raw", timers["tokenize"])
-    patch(matchspec.Parser, "parse", timers["Parser.parse"])
-    patch(
-        matchspec.Parser,
-        "parse_channel_group",
-        timers["Parser.parse_channel_group"],
-    )
-    patch(matchspec.Parser, "parse_package", timers["Parser.parse_package"])
-    patch(matchspec.Parser, "read_field", timers["Parser.read_field"])
-    patch(matchspec.Parser, "parse_brackets", timers["Parser.parse_brackets"])
+    patch(matchspec.Parser, "parse", timers["parse"])
+    patch(matchspec.Parser, "channel_group", timers["channel_group"])
+    patch(matchspec.Parser, "package", timers["package"])
+    patch(matchspec.Parser, "version_part", timers["version_part"])
+    patch(matchspec.Parser, "brackets", timers["brackets"])
     patch(matchspec, "build_matchspec", timers["build_matchspec"])
     try:
         yield timers
@@ -412,9 +382,8 @@ def command_counts() -> None:
     _print_header()
     tokens = _collect_token_summary(SPEC_POOL)
     channels = _collect_channel_summary(SPEC_POOL)
-    tokenize_calls = _collect_tokenize_calls(SPEC_POOL)
 
-    print("tokenization")
+    print("shared tokenizer (LALR, regex, and Pegen front ends)")
     print(f"  specs: {tokens.specs:,}")
     print(f"  tokenized: {tokens.tokenized:,}")
     print(f"  untokenizable: {tokens.untokenizable:,}")
@@ -429,22 +398,12 @@ def command_counts() -> None:
         f"max {max(tokens.per_spec)}"
     )
     print()
-    print("channel group")
-    print(f"  parse_channel_group calls: {channels.calls:,}")
+    print("reference parser channel group")
+    print(f"  channel_group calls: {channels.calls:,}")
     print(f"  specs with '::': {channels.specs_with_separator:,}")
-    print(f"  tokens inspected in channel prefixes: {channels.tokens_scanned:,}")
-    pointer = struct.calcsize("P")
-    print(
-        "  token-list entries copied for channel prefixes: "
-        f"{channels.slice_entries:,} "
-        f"(~{channels.slice_entries * pointer:,} bytes of pointers)"
-    )
+    print(f"  characters scanned in channel prefixes: {channels.characters_scanned:,}")
     print()
     print("cache")
-    print(
-        f"  tokenize calls during one uncached pool pass: {tokenize_calls:,} "
-        f"(specs: {len(SPEC_POOL):,})"
-    )
     _clear_caches()
     for spec in workloads.REPEATED_USE_SPECS:
         _attempt(matchspec.parse_matchspec, spec)
@@ -519,26 +478,25 @@ def command_micro() -> None:
     _print_table(("function", "calls", "inclusive", "share", "per call"), rows)
     print()
     print(f"total wall time: {_format_ns(total)}")
-    print("inclusive times nest: Parser.parse contains parse_package and")
-    print("build_matchspec; read_field is called inside parse_package.")
+    print("inclusive times nest: parse contains channel_group, package,")
+    print("brackets, and build_matchspec; version_part is called inside package.")
 
 
 def command_allocation() -> None:
     _print_header()
     tokens = _collect_token_summary(SPEC_POOL)
     channels = _collect_channel_summary(SPEC_POOL)
-    pointer = struct.calcsize("P")
-    print("allocation counts")
+    print("shared tokenizer counts (not used by the reference parser)")
     print(f"  Token objects: {tokens.tokens:,}")
     print(
         f"  WS tokens: {tokens.ws_tokens:,} "
         f"({_share(tokens.ws_tokens, tokens.tokens):.1f}%)"
     )
-    print(
-        "  channel prefix entries copied: "
-        f"{channels.slice_entries:,} "
-        f"(~{channels.slice_entries * pointer:,} bytes of pointers)"
-    )
+    print()
+    print("reference parser scan")
+    print(f"  channel_group calls: {channels.calls:,}")
+    print(f"  specs with '::': {channels.specs_with_separator:,}")
+    print(f"  characters scanned in channel prefixes: {channels.characters_scanned:,}")
     print()
 
     gc.collect()
@@ -582,7 +540,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     subparsers.add_parser(
         "allocation",
-        help="tracemalloc and allocation counts",
+        help="tracemalloc and scan counts",
     )
     args = parser.parse_args(argv)
 

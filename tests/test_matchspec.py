@@ -1,5 +1,6 @@
 import pytest
 
+from conda_matchspec_grammar import tokenizer
 from conda_matchspec_grammar.matchspec import InvalidMatchSpec, parse_matchspec
 from tests.corpus import CORPUS, NEGATIVE_CASES, Case
 
@@ -49,3 +50,46 @@ def test_equals_separator_marks_a_bare_literal_as_fuzzy() -> None:
 
 def test_leading_whitespace_before_channel_is_allowed() -> None:
     assert parse_matchspec(" conda-forge::foo").channel == "conda-forge"
+
+
+def test_two_character_operators_stay_in_the_version() -> None:
+    assert parse_matchspec("foo 1.0==py27").version == "1.0==py27"
+    assert parse_matchspec("foo 1.0<=2").version == "1.0<=2"
+
+
+def test_comments_and_quoted_colons() -> None:
+    assert parse_matchspec("foo 1.0 # comment") == parse_matchspec("foo 1.0")
+    assert parse_matchspec("foo[build='a#b']").build == "a#b"
+    assert parse_matchspec("foo[build='a::b']").build == "a::b"
+    assert parse_matchspec("'conda forge'::foo").channel == "conda forge"
+
+
+def test_bracket_separators_and_quoted_commas() -> None:
+    assert parse_matchspec("foo[a=1 b=2]").brackets == {"a": "1", "b": "2"}
+    assert parse_matchspec("foo[a=1,,b=2]").brackets == {"a": "1", "b": "2"}
+    assert parse_matchspec("foo[version='>=1.0,<2']").version == ">=1.0,<2"
+    with pytest.raises(InvalidMatchSpec):
+        parse_matchspec("foo[]")
+
+
+def test_channel_whitespace_is_rejected_on_both_sides() -> None:
+    with pytest.raises(InvalidMatchSpec):
+        parse_matchspec("conda-forge ::foo")
+    with pytest.raises(InvalidMatchSpec):
+        parse_matchspec("conda-forge:: foo")
+
+
+def test_parser_errors_carry_a_position() -> None:
+    with pytest.raises(InvalidMatchSpec, match="at position"):
+        parse_matchspec("foo[]")
+
+
+def test_reference_parser_does_not_use_the_shared_tokenizer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the reference parser must not tokenize")
+
+    monkeypatch.setattr(tokenizer, "tokenize", fail)
+    monkeypatch.setattr(tokenizer, "_tokenize_raw", fail)
+    assert parse_matchspec("isolation-check 1.0").version == "1.0"

@@ -7,7 +7,7 @@ extracts the comment, the ``::`` channel group, the bracket section, and the
 positional package fields, then hands the raw pieces to
 :func:`conda_matchspec_grammar.assembly.build_matchspec`. Validation, fuzzy
 ``=`` promotion, and bracket promotion therefore stay shared with the
-recursive-descent and Lark front ends.
+single-pass reference parser and the Lark front ends.
 
 The parser caches immutable fields by input string, mirroring
 :mod:`conda_matchspec_grammar.matchspec`, and returns a fresh ``MatchSpec`` and
@@ -23,7 +23,7 @@ from .assembly import (
     MatchSpec,
     build_matchspec,
 )
-from .matchspec import (
+from .tokenizer import (
     COMMA,
     LBRACKET,
     OP,

@@ -2,7 +2,7 @@
 
 Eight front ends share the assembly rules in
 :mod:`conda_matchspec_grammar.assembly`: :mod:`conda_matchspec_grammar.matchspec`
-is a handwritten tokenizer and recursive-descent parser,
+is a single-pass character-level reference parser,
 :mod:`conda_matchspec_grammar.lark_parser` drives the LALR grammar in
 ``matchspec.lark`` through a custom lexer,
 :mod:`conda_matchspec_grammar.pure_lark_parser` drives the LALR grammar in
