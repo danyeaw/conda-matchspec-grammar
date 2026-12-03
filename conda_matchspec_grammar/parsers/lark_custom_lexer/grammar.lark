@@ -1,0 +1,90 @@
+// Lark grammar for conda's MatchSpec, built with parser="lalr".
+//
+// Every terminal is supplied by MatchSpecLexer in parser.py, which wraps
+// the shared tokenizer in tokenizer.py. Reusing that tokenizer means quoting,
+// escaping, comments, and the channel group match the handwritten PEG parser.
+//
+// Whitespace is a real token: MatchSpec gives it meaning (`foo ==1.2.*` is
+// accepted, `foo == 1.2.*` is not). Do not add %ignore.
+//
+// The lexer also trims leading and trailing whitespace, joins the channel group
+// before "::" into one CHANNEL token, rewrites runs of commas and spaces between
+// bracket items as a single COMMA, and drops whitespace just before the bracket
+// section. With those normalizations, the grammar needs no channel, subdir, or
+// bracket-separator productions.
+//
+// CHANNEL_SEP is declared so a stray second "::" reaches the parser as a token
+// and is rejected instead of being silently dropped.
+
+%declare CHANNEL
+%declare CHANNEL_SEP
+%declare TEXT
+%declare WS
+%declare STRING
+%declare SLASH
+%declare LBRACKET
+%declare RBRACKET
+%declare LPAREN
+%declare RPAREN
+%declare COMMA
+%declare PIPE
+%declare OP_EQ
+%declare OP_EQ_STRICT
+%declare OP_COMPAT
+%declare OP_NE
+%declare OP_LE
+%declare OP_GE
+%declare OP_LT
+%declare OP_GT
+%declare OP_NOT
+%declare OP_TILDE
+
+matchspec: CHANNEL? package brackets?
+
+package: TEXT version_opt
+
+// A bare "=" after the name is the fuzzy separator. Whitespace introduces a
+// version that may itself start with "=", while a directly attached version can
+// only start with one of VERSION_START_OPS, as in the handwritten PEG parser.
+version_opt: OP_EQ version_field build_opt      -> fuzzy_version
+           | WS version_tail                    -> spaced_version
+           | operator_version                   -> direct_version
+           |                                    -> absent_version
+
+operator_version: version_start field_atom* build_opt
+version_start: OP_EQ_STRICT | OP_COMPAT | OP_NE
+             | OP_LE | OP_GE | OP_LT | OP_GT
+
+version_tail: version_field build_opt
+            |
+version_field: OP_EQ? field_atom+
+
+build_opt: OP_EQ build_field                    -> eq_build
+         | WS build_tail                        -> ws_build
+         |                                      -> no_build
+build_tail: build_field
+          |
+build_field: OP_EQ? field_atom+
+
+field_atom: TEXT | STRING | SLASH | LPAREN | RPAREN | COMMA | PIPE | RBRACKET
+          | OP_EQ_STRICT | OP_COMPAT | OP_NE | OP_LE | OP_GE | OP_LT | OP_GT
+          | OP_NOT | OP_TILDE
+
+brackets: LBRACKET bracket_item (COMMA bracket_item)* RBRACKET
+
+bracket_item: key OP_EQ value
+
+// Keys cannot contain a bare "="; values can, so `version==1.2` reads as a key
+// that never finds its separator.
+key: key_atom+
+key_atom: TEXT | STRING | SLASH | LPAREN | RPAREN | PIPE
+        | OP_EQ_STRICT | OP_COMPAT | OP_NE | OP_LE | OP_GE | OP_LT | OP_GT
+        | OP_NOT | OP_TILDE
+
+value: STRING
+     | value_atom+
+value_atom: TEXT | SLASH | LPAREN | RPAREN | PIPE | LBRACKET
+          | OP_EQ | OP_EQ_STRICT | OP_COMPAT | OP_NE | OP_LE | OP_GE | OP_LT | OP_GT
+          | OP_NOT | OP_TILDE
+
+// vim: set filetype=lark tw=0 ts=2 sts=2 sw=2 et:

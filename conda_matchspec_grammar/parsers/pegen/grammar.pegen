@@ -1,0 +1,130 @@
+# Pegen grammar for conda's MatchSpec (CEP 29).
+#
+# This is a token-level PEG port of the rules in
+# ``parsers/parsimonious/grammar.peg`` and
+# ``parsers/lark_contextual_lexer/grammar.lark``. It is consumed by
+# ``python -m pegen`` and the generated parser in ``generated.py``;
+# ``parser.py`` supplies the tokenizer and ``actions.py`` the semantic helpers
+# the actions call.
+#
+# The tokenizer is the one the other front ends use, so a ``TEXT`` token is
+# presented to pegen as ``NAME``, whitespace as ``NEWLINE``, quoted strings as
+# ``STRING``, and operators and punctuation as ``OP`` tokens whose string is
+# the literal punctuation. Whitespace is significant, so ``NEWLINE`` is never
+# ignored: ``foo ==1.2.*`` is accepted while ``foo == 1.2.*`` is not.
+#
+# ``pegen`` grammar has no empty alternative, so every optional part is
+# expressed with ``?`` and defaulted in the action of its enclosing rule.
+
+@subheader """
+from .actions import assemble, atom
+"""
+
+start: matchspec ENDMARKER { matchspec }
+
+matchspec: ch=channel_prefix? pkg=package br=brackets? { assemble(ch, pkg, br) }
+
+channel_prefix: atoms=channel_atom+ '::' { ''.join(atoms) }
+              | '::' { None }
+
+channel_atom: t=NAME { atom(t) }
+            | t=STRING { atom(t) }
+            | t='/' { t.string }
+
+package: name=NAME vf=version_opt? { (name.string, vf or (None, None, False)) }
+
+# A bare "=" after the name is the fuzzy separator. Whitespace introduces a
+# version that may itself start with "=", while a directly attached version can
+# only start with one of version_start's operators, as in the handwritten PEG
+# parser.
+version_opt: '=' vf=version_field b=build_opt? { (vf, b, True) }
+           | NEWLINE vt=version_tail? { (vt[0], vt[1], False) if vt else (None, None, False) }
+           | ov=operator_version { ov }
+
+version_tail: vf=version_field b=build_opt? { (vf, b) }
+
+operator_version: vs=version_start atoms=field_atom* b=build_opt? { (vs + ''.join(atoms or []), b, False) }
+
+version_start: t='==' { t.string }
+             | t='~=' { t.string }
+             | t='!=' { t.string }
+             | t='<=' { t.string }
+             | t='>=' { t.string }
+             | t='<' { t.string }
+             | t='>' { t.string }
+
+version_field: eq='='? atoms=field_atom+ { ('=' if eq else '') + ''.join(atoms) }
+
+build_opt: '=' bf=build_field nl=NEWLINE? { bf }
+         | NEWLINE bt=build_tail? { bt }
+
+build_tail: bf=build_field nl=NEWLINE? { bf }
+
+build_field: eq='='? atoms=field_atom+ { ('=' if eq else '') + ''.join(atoms) }
+
+field_atom: t=NAME { atom(t) }
+          | t=STRING { atom(t) }
+          | t='/' { t.string }
+          | t='(' { t.string }
+          | t=')' { t.string }
+          | t=',' { t.string }
+          | t='|' { t.string }
+          | t=']' { t.string }
+          | t='==' { t.string }
+          | t='~=' { t.string }
+          | t='!=' { t.string }
+          | t='<=' { t.string }
+          | t='>=' { t.string }
+          | t='<' { t.string }
+          | t='>' { t.string }
+          | t='!' { t.string }
+          | t='~' { t.string }
+
+brackets: '[' sep=separator? first=bracket_item rest=bracket_tail? ']' { [first] + (rest or []) }
+
+bracket_tail: sep=separator item=bracket_item rest=bracket_tail? { [item] + (rest or []) }
+            | sep=separator { [] }
+
+separator: (NEWLINE | ',')+
+
+bracket_item: k=key '=' v=value { (k, v) }
+
+# Keys cannot contain a bare "="; values can, so `version==1.2` reads as a key
+# that never finds its separator.
+key: atoms=key_atom+ { ''.join(atoms) }
+
+key_atom: t=NAME { atom(t) }
+        | t=STRING { atom(t) }
+        | t='/' { t.string }
+        | t='(' { t.string }
+        | t=')' { t.string }
+        | t='|' { t.string }
+        | t='==' { t.string }
+        | t='~=' { t.string }
+        | t='!=' { t.string }
+        | t='<=' { t.string }
+        | t='>=' { t.string }
+        | t='<' { t.string }
+        | t='>' { t.string }
+        | t='!' { t.string }
+        | t='~' { t.string }
+
+value: atoms=value_atom+ { ''.join(atoms) }
+
+value_atom: t=NAME { atom(t) }
+          | t=STRING { atom(t) }
+          | t='/' { t.string }
+          | t='(' { t.string }
+          | t=')' { t.string }
+          | t='|' { t.string }
+          | t='[' { t.string }
+          | t='=' { t.string }
+          | t='==' { t.string }
+          | t='~=' { t.string }
+          | t='!=' { t.string }
+          | t='<=' { t.string }
+          | t='>=' { t.string }
+          | t='<' { t.string }
+          | t='>' { t.string }
+          | t='!' { t.string }
+          | t='~' { t.string }

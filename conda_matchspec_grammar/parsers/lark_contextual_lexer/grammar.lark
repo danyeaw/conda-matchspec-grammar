@@ -1,0 +1,112 @@
+// Lark grammar for conda's MatchSpec, built with parser="lalr" and Lark's
+// generated contextual lexer.
+//
+// Every terminal here is a real string or regular expression. There is no
+// custom lexer and no token-stream rewriting. Three terminals do the work the
+// custom lexer does in Python:
+//
+// - COMMENT eats a trailing "# ..." comment, including the whitespace before
+//   it, so no stray whitespace token survives to end of input.
+// - TRAILING_WS is anchored with \Z, so trailing whitespace is a distinct
+//   token from the whitespace that introduces a version or a build.
+// - SEPARATOR matches one whole run of spaces and/or commas inside brackets.
+//   Atomic runs keep the bracket rules LR(1): after a separator, RBRACKET
+//   chooses the trailing separator and an item start chooses the next item.
+//
+// Whitespace is a real token because MatchSpec gives it meaning (`foo ==1.2.*`
+// is accepted while `foo == 1.2.*` is not). Do not add %ignore WS.
+//
+// Channel atoms are limited to TEXT, SLASH, and STRING. The handwritten PEG
+// parser joins any token run before "::", so channels containing
+// operators or brackets (for example `a=1::pkg`) parse there but not here.
+
+COMMENT.3: /[ \t\r\n]*#[\s\S]*/
+TRAILING_WS.2: /[ \t\r\n]+\Z/
+WS: /[ \t\r\n]+/
+SEPARATOR: /(?:[ \t\r\n]+|,)+/
+
+CHANNEL_SEP: "::"
+SLASH: "/"
+LBRACKET: "["
+RBRACKET: "]"
+LPAREN: "("
+RPAREN: ")"
+COMMA: ","
+PIPE: "|"
+
+OP_EQ_STRICT: "=="
+OP_COMPAT: "~="
+OP_NE: "!="
+OP_LE: "<="
+OP_GE: ">="
+OP_EQ: "="
+OP_LT: "<"
+OP_GT: ">"
+OP_NOT: "!"
+OP_TILDE: "~"
+
+TEXT: /(?:[^#\/\[\](),|<>!~='"\s:]|:(?!:))+/
+STRING: /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/
+
+%ignore COMMENT
+
+matchspec: WS* channel_prefix? package brackets? TRAILING_WS?
+
+channel_prefix: channel_atom+ CHANNEL_SEP -> channel
+              | CHANNEL_SEP -> empty_channel
+channel_atom: TEXT | SLASH | STRING
+
+package: TEXT version_opt
+
+// A bare "=" after the name is the fuzzy separator. Whitespace introduces a
+// version that may itself start with "=", while a directly attached version can
+// only start with one of version_start's operators, as in the handwritten PEG
+// parser.
+version_opt: OP_EQ version_field build_opt -> fuzzy_version
+           | WS version_tail                 -> spaced_version
+           | operator_version                -> direct_version
+           |                                 -> absent_version
+
+operator_version: version_start field_atom* build_opt
+version_start: OP_EQ_STRICT | OP_COMPAT | OP_NE
+             | OP_LE | OP_GE | OP_LT | OP_GT
+
+version_tail: version_field build_opt
+            |
+
+version_field: OP_EQ? field_atom+
+
+// The optional WS after a build field consumes the whitespace the custom lexer
+// dropped before the bracket section. An empty build_tail consumes the same
+// whitespace when there is no build.
+build_opt: OP_EQ build_field WS? -> eq_build
+         | WS build_tail         -> ws_build
+         |                       -> no_build
+build_tail: build_field WS?
+          |
+
+build_field: OP_EQ? field_atom+
+
+field_atom: TEXT | STRING | SLASH | LPAREN | RPAREN | COMMA | PIPE | RBRACKET
+          | OP_EQ_STRICT | OP_COMPAT | OP_NE | OP_LE | OP_GE | OP_LT | OP_GT
+          | OP_NOT | OP_TILDE
+
+brackets: LBRACKET SEPARATOR? bracket_item bracket_tail? RBRACKET
+bracket_tail: SEPARATOR bracket_item bracket_tail?
+            | SEPARATOR
+
+bracket_item: key OP_EQ value
+
+// Keys cannot contain a bare "="; values can, so `version==1.2` reads as a key
+// that never finds its separator.
+key: key_atom+
+key_atom: TEXT | STRING | SLASH | LPAREN | RPAREN | PIPE
+        | OP_EQ_STRICT | OP_COMPAT | OP_NE | OP_LE | OP_GE | OP_LT | OP_GT
+        | OP_NOT | OP_TILDE
+
+value: value_atom+
+value_atom: TEXT | STRING | SLASH | LPAREN | RPAREN | PIPE | LBRACKET
+          | OP_EQ | OP_EQ_STRICT | OP_COMPAT | OP_NE | OP_LE | OP_GE | OP_LT | OP_GT
+          | OP_NOT | OP_TILDE
+
+// vim: set filetype=lark tw=0 ts=2 sts=2 sw=2 et:
