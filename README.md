@@ -239,7 +239,10 @@ from conda_matchspec_grammar.parsers.tatsu import parse_matchspec
 ```
 
 All eight raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid
-input.
+input. The handwritten PEG parser shows the Python-style location and caret line
+first, then the headline, a cause sentence, and `(hint_code)` next steps. It adds
+parser-level guidance; the other seven do not. Validation guidance from
+`assembly.py` applies to all eight.
 
 ### Tests
 
@@ -305,3 +308,29 @@ The PEG codegen parser is generated ahead of time and runs each rule as direct
 Python control flow, without a parse tree, visitor, or parser runtime. Its
 benchmark cost is the scannerless matcher plus the shared assembly step.
 
+### Error messages
+
+The handwritten PEG parser reports failures with a location, caret, cause, and
+next steps:
+
+```text
+>>> parse_matchspec("foo[]")
+  File "<matchspec>", line 1, column 5
+    foo[]
+        ^
+InvalidMatchSpec: empty bracket section
+
+Cause: A bracket section must contain at least one key=value pair.
+Next steps:
+  - (add_bracket_item) add an entry, e.g. 'foo[build=py312_0]', or remove '[]'
+
+>>> parse_matchspec("conda-forge ::foo")
+  File "<matchspec>", line 1, column 12
+    conda-forge ::foo
+               ^
+InvalidMatchSpec: whitespace in the channel group
+
+Cause: No whitespace is allowed around the '::' channel separator.
+Next steps:
+  - (remove_channel_whitespace) write `conda-forge::numpy` with no spaces around `::`
+```

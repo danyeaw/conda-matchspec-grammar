@@ -28,8 +28,10 @@ from typing import NoReturn
 
 from ...assembly import (
     NAME_RE,
+    GuidanceHint,
     InvalidMatchSpec,
     MatchSpec,
+    Span,
     build_matchspec,
 )
 
@@ -92,8 +94,17 @@ class Parser:
                     else:
                         index += 1
                 if index >= size:
-                    raise InvalidMatchSpec(
-                        f"unterminated quoted value at position {start} in {source!r}"
+                    self.fail(
+                        "unterminated quoted value",
+                        start=start,
+                        end=size,
+                        cause="A quoted value must be closed with the same quote character.",
+                        hints=(
+                            GuidanceHint(
+                                "add the matching quote before the end",
+                                "close_quoted_value",
+                            ),
+                        ),
                     )
                 index += 1
                 continue
@@ -124,9 +135,25 @@ class Parser:
             return True
         return False
 
-    def error(self, message: str) -> NoReturn:
+    def fail(
+        self,
+        message: str,
+        *,
+        start: int | None = None,
+        end: int | None = None,
+        cause: str | None = None,
+        hints: tuple[GuidanceHint, ...] = (),
+    ) -> NoReturn:
+        if start is None:
+            start = self.pos
+        if end is None:
+            end = start + 1
         raise InvalidMatchSpec(
-            f"{message} at position {self.pos} in {self.source!r}"
+            message,
+            source=self.source,
+            span=Span(start, end),
+            cause=cause,
+            hints=hints,
         )
 
     def parse(self) -> MatchSpec:
@@ -137,7 +164,18 @@ class Parser:
 
         self.skip_ws()
         if self.pos < self.end:
-            self.error(f"unexpected token {self.text[self.pos :]!r} after package")
+            self.fail(
+                "unexpected text after the package",
+                start=self.pos,
+                end=self.end,
+                cause="Only a package name, version, build, and bracket section may follow the channel.",
+                hints=(
+                    GuidanceHint(
+                        "delete the extra text or move it into `[...]`",
+                        "remove_trailing_text",
+                    ),
+                ),
+            )
 
         return build_matchspec(
             channel,
@@ -168,7 +206,16 @@ class Parser:
                     continue
                 if char.isspace():
                     self.pos = index
-                    self.error("whitespace in channel group")
+                    self.fail(
+                        "whitespace in the channel group",
+                        cause="No whitespace is allowed around the '::' channel separator.",
+                        hints=(
+                            GuidanceHint(
+                                "write `conda-forge::numpy` with no spaces around `::`",
+                                "remove_channel_whitespace",
+                            ),
+                        ),
+                    )
                 parts.append(char)
                 index += 1
             channel_text = "".join(parts)
@@ -176,25 +223,70 @@ class Parser:
             match = _WS_CHAR_RE.search(raw)
             if match is not None:
                 self.pos += match.start()
-                self.error("whitespace in channel group")
+                self.fail(
+                    "whitespace in the channel group",
+                    cause="No whitespace is allowed around the '::' channel separator.",
+                    hints=(
+                        GuidanceHint(
+                            "write `conda-forge::numpy` with no spaces around `::`",
+                            "remove_channel_whitespace",
+                        ),
+                    ),
+                )
             channel_text = raw
 
         self.pos = separator + 2
         if self.pos < self.end and _WS_CHAR_RE.match(self.text, self.pos) is not None:
-            self.error("whitespace in channel group")
+            self.fail(
+                "whitespace in the channel group",
+                cause="No whitespace is allowed around the '::' channel separator.",
+                hints=(
+                    GuidanceHint(
+                        "write `conda-forge::numpy` with no spaces around `::`",
+                        "remove_channel_whitespace",
+                    ),
+                ),
+            )
         return channel_text or None
 
     def package(self) -> tuple[str, str | None, str | None, bool]:
         self.skip_ws()
         if self.pos >= self.end:
-            self.error("no package name found")
+            self.fail(
+                "missing package name",
+                start=self.pos,
+                end=self.pos,
+                cause="Every MatchSpec needs a package name.",
+                hints=(
+                    GuidanceHint("write a name such as `numpy`", "add_package_name"),
+                ),
+            )
 
         start = self.pos
         name = self.read_atom()
+        invalid_name_hints = (
+            GuidanceHint(
+                "use letters, digits, '.', '-', '_', or '*'",
+                "use_valid_package_name",
+            ),
+        )
+        invalid_name_cause = "Package names use only letters, digits, '.', '-', '_', and '*'."
         if not name:
-            self.error(f"invalid package name {self.text[start : start + 1]!r}")
+            self.fail(
+                f"invalid package name {self.text[start : start + 1]!r}",
+                start=start,
+                end=min(start + 1, self.end),
+                cause=invalid_name_cause,
+                hints=invalid_name_hints,
+            )
         if not NAME_RE.match(name):
-            self.error(f"invalid package name {name!r}")
+            self.fail(
+                f"invalid package name {name!r}",
+                start=start,
+                end=self.pos,
+                cause=invalid_name_cause,
+                hints=invalid_name_hints,
+            )
 
         if self.pos >= self.end or self.text[self.pos] == "[":
             return name, None, None, False
@@ -213,7 +305,18 @@ class Parser:
 
         version, separator = self.version_part()
         if version is None:
-            self.error("missing version after '='")
+            self.fail(
+                "missing version after '='",
+                start=self.pos - 1,
+                end=self.pos,
+                cause="The '=' separator must be followed by a version.",
+                hints=(
+                    GuidanceHint(
+                        "add a version, e.g. `numpy=1.21`, or remove the `=`",
+                        "add_version_after_equals",
+                    ),
+                ),
+            )
 
         self.consume_separator(separator)
         if separator == "equals" and (
@@ -221,7 +324,18 @@ class Parser:
             or self.text[self.pos] == "["
             or self.text[self.pos].isspace()
         ):
-            self.error("missing build after '='")
+            self.fail(
+                "missing build after '='",
+                start=self.pos - 1,
+                end=self.pos,
+                cause="The '=' separator must be followed by a build.",
+                hints=(
+                    GuidanceHint(
+                        "add a build or separate it with a space",
+                        "add_build_after_equals",
+                    ),
+                ),
+            )
 
         build: str | None = None
         if (
@@ -237,11 +351,40 @@ class Parser:
                     and self.text[self.pos] != "["
                     and not self.text[self.pos].isspace()
                 ):
-                    self.error("too many positional fields")
+                    stop = self.pos
+                    while (
+                        stop < self.end
+                        and not self.text[stop].isspace()
+                        and self.text[stop] != "["
+                    ):
+                        stop += 1
+                    self.fail(
+                        "too many positional fields",
+                        start=self.pos,
+                        end=stop,
+                        cause="A package accepts only a version and a build after its name.",
+                        hints=(
+                            GuidanceHint(
+                                "move the extra field into `[...]` or remove it",
+                                "remove_extra_positional_field",
+                            ),
+                        ),
+                    )
                 if separator == "equals" and (
                     self.pos >= self.end or self.text[self.pos] == "["
                 ):
-                    self.error("missing build after '='")
+                    self.fail(
+                        "missing build after '='",
+                        start=self.pos - 1,
+                        end=self.pos,
+                        cause="The '=' separator must be followed by a build.",
+                        hints=(
+                            GuidanceHint(
+                                "add a build or separate it with a space",
+                                "add_build_after_equals",
+                            ),
+                        ),
+                    )
 
         return name, version, build, fuzzy_version
 
@@ -300,8 +443,6 @@ class Parser:
         if separator == "space":
             self.skip_ws()
         elif separator == "equals":
-            if self.pos >= self.end or self.text[self.pos] != "=":
-                self.error("expected '=' separator")
             self.pos += 1
 
     def brackets(self) -> list[tuple[str, str]]:
@@ -309,27 +450,53 @@ class Parser:
         if self.pos >= self.end or self.text[self.pos] != "[":
             return []
 
+        open_bracket = self.pos
+        close_bracket = open_bracket
         self.pos += 1
         brackets: list[tuple[str, str]] = []
         while True:
             self.skip_ws()
             if self.pos >= self.end:
-                self.error("unclosed '['")
+                self.fail(
+                    "missing closing ']'",
+                    start=open_bracket,
+                    end=open_bracket + 1,
+                    cause="Every '[' must be closed with a matching ']'.",
+                    hints=(
+                        GuidanceHint(
+                            "add `]` at the end of the bracket section",
+                            "add_closing_bracket",
+                        ),
+                    ),
+                )
             char = self.text[self.pos]
             if char == "]":
+                close_bracket = self.pos
                 self.pos += 1
                 break
             if char == ",":
                 self.pos += 1
                 continue
 
+            key_start = self.pos
             key_parts: list[str] = []
             while True:
                 match = _KEY_STOP_RE.search(self.text, self.pos)
                 if match is None:
                     key_parts.append(self.text[self.pos : self.end])
                     self.pos = self.end
-                    self.error("unclosed '['")
+                    self.fail(
+                        "missing closing ']'",
+                        start=open_bracket,
+                        end=open_bracket + 1,
+                        cause="Every '[' must be closed with a matching ']'.",
+                        hints=(
+                            GuidanceHint(
+                                "add `]` at the end of the bracket section",
+                                "add_closing_bracket",
+                            ),
+                        ),
+                    )
                 index = match.start()
                 if index > self.pos:
                     key_parts.append(self.text[self.pos : index])
@@ -339,7 +506,17 @@ class Parser:
                     key_parts.append(self.quoted())
                     continue
                 if char.isspace() or char in ",]":
-                    self.error("key-value mismatch in brackets")
+                    partial_key = "".join(key_parts)
+                    self.fail(
+                        "expected '=' or ',' after the bracket key",
+                        cause="A bracket key must be followed by '=' and a value.",
+                        hints=(
+                            GuidanceHint(
+                                f"write `{partial_key or 'key'}=value` or insert a comma",
+                                "write_key_equals_value",
+                            ),
+                        ),
+                    )
                 previous = self.text[self.pos - 1] if self.pos else ""
                 if previous in "!~<>":
                     key_parts.append("=")
@@ -351,18 +528,48 @@ class Parser:
                     continue
                 break
             if not key_parts:
-                self.error("missing key in brackets")
+                self.fail(
+                    "missing bracket key",
+                    cause="Each bracket entry needs a key before '='.",
+                    hints=(
+                        GuidanceHint("add a key before `=`", "add_bracket_key"),
+                    ),
+                )
             key = "".join(key_parts)
+            key_end = self.pos
             self.pos += 1
 
             if self.pos >= self.end:
-                self.error("unclosed '['")
+                self.fail(
+                    "missing closing ']'",
+                    start=open_bracket,
+                    end=open_bracket + 1,
+                    cause="Every '[' must be closed with a matching ']'.",
+                    hints=(
+                        GuidanceHint(
+                            "add `]` at the end of the bracket section",
+                            "add_closing_bracket",
+                        ),
+                    ),
+                )
             char = self.text[self.pos]
             if char in "'\"":
+                quote_start = self.pos
                 value = self.quoted()
                 if value == "":
-                    self.error(f"missing value for {key!r}")
+                    self.fail(
+                        f"missing value for {key!r}",
+                        start=quote_start,
+                        end=self.pos,
+                        cause="Each bracket key must have a value after '='.",
+                        hints=(
+                            GuidanceHint(
+                                "add a value after `=`", "add_bracket_value"
+                            ),
+                        ),
+                    )
             else:
+                value_start = self.pos
                 value_parts: list[str] = []
                 while self.pos < self.end:
                     match = _VALUE_STOP_RE.search(self.text, self.pos)
@@ -379,10 +586,30 @@ class Parser:
                         continue
                     break
                 if not value_parts:
-                    self.error(f"missing value for {key!r}")
+                    self.fail(
+                        f"missing value for {key!r}",
+                        start=key_start,
+                        end=key_end,
+                        cause="Each bracket key must have a value after '='.",
+                        hints=(
+                            GuidanceHint(
+                                "add a value after `=`", "add_bracket_value"
+                            ),
+                        ),
+                    )
                 value = "".join(value_parts)
                 if value == "":
-                    self.error(f"missing value for {key!r}")
+                    self.fail(
+                        f"missing value for {key!r}",
+                        start=value_start,
+                        end=self.pos,
+                        cause="Each bracket key must have a value after '='.",
+                        hints=(
+                            GuidanceHint(
+                                "add a value after `=`", "add_bracket_value"
+                            ),
+                        ),
+                    )
             brackets.append((key, value))
 
             self.skip_ws()
@@ -391,9 +618,31 @@ class Parser:
 
         self.skip_ws()
         if self.pos < self.end and self.text[self.pos] == "[":
-            self.error("multiple bracket sections not allowed")
+            self.fail(
+                "multiple bracket sections",
+                start=self.pos,
+                end=self.pos + 1,
+                cause="A MatchSpec may contain only one bracket section.",
+                hints=(
+                    GuidanceHint(
+                        "move the entries into the first section",
+                        "merge_bracket_sections",
+                    ),
+                ),
+            )
         if not brackets:
-            self.error("no key-value pairs found in brackets")
+            self.fail(
+                "empty bracket section",
+                start=close_bracket,
+                end=close_bracket + 1,
+                cause="A bracket section must contain at least one key=value pair.",
+                hints=(
+                    GuidanceHint(
+                        "add an entry, e.g. 'foo[build=py312_0]', or remove '[]'",
+                        "add_bracket_item",
+                    ),
+                ),
+            )
         return brackets
 
     def quoted(self) -> str:
@@ -411,7 +660,18 @@ class Parser:
                 self.pos += 1
         if self.pos >= self.end:
             self.pos = start
-            self.error("unterminated quoted value")
+            self.fail(
+                "unterminated quoted value",
+                start=start,
+                end=len(self.source),
+                cause="A quoted value must be closed with the same quote character.",
+                hints=(
+                    GuidanceHint(
+                        "add the matching quote before the end",
+                        "close_quoted_value",
+                    ),
+                ),
+            )
         self.pos += 1
         return "".join(value)
 

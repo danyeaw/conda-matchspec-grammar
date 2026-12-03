@@ -1,7 +1,7 @@
 import pytest
 
 from conda_matchspec_grammar import tokenizer
-from conda_matchspec_grammar.assembly import InvalidMatchSpec
+from conda_matchspec_grammar.assembly import GuidanceHint, InvalidMatchSpec, Span
 from conda_matchspec_grammar.parsers.handwritten_peg import parse_matchspec
 from tests.corpus import CORPUS, NEGATIVE_CASES, Case
 
@@ -80,9 +80,44 @@ def test_channel_whitespace_is_rejected_on_both_sides() -> None:
         parse_matchspec("conda-forge:: foo")
 
 
-def test_parser_errors_carry_a_position() -> None:
-    with pytest.raises(InvalidMatchSpec, match="at position"):
+def test_parser_errors_render_a_rich_block() -> None:
+    with pytest.raises(InvalidMatchSpec) as raised:
         parse_matchspec("foo[]")
+    assert str(raised.value) == (
+        '  File "<matchspec>", line 1, column 5\n'
+        "    foo[]\n"
+        "        ^\n"
+        "InvalidMatchSpec: empty bracket section\n"
+        "\n"
+        "Cause: A bracket section must contain at least one key=value pair.\n"
+        "Next steps:\n"
+        "  - (add_bracket_item) add an entry, e.g. 'foo[build=py312_0]', or remove '[]'"
+    )
+    assert raised.value.span == Span(4, 5)
+    assert raised.value.hints[0].hint_code == "add_bracket_item"
+
+
+def test_assembly_errors_render_a_span_and_hint() -> None:
+    with pytest.raises(InvalidMatchSpec) as raised:
+        parse_matchspec("mypkg 1.2.3 py310,*gpu*")
+    assert "invalid build" in str(raised.value)
+    assert raised.value.span == Span(12, 23)
+    assert raised.value.hints[0].hint_code == "use_valid_build_characters"
+
+
+def test_no_source_exception_renders_headline_and_guidance() -> None:
+    exc = InvalidMatchSpec(
+        "unexpected input",
+        cause="The input did not match the grammar.",
+        hints=(GuidanceHint("check the MatchSpec syntax", "check_syntax"),),
+    )
+    assert str(exc) == (
+        "InvalidMatchSpec: unexpected input\n"
+        "\n"
+        "Cause: The input did not match the grammar.\n"
+        "Next steps:\n"
+        "  - (check_syntax) check the MatchSpec syntax"
+    )
 
 
 def test_handwritten_parser_does_not_use_the_shared_tokenizer(

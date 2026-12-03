@@ -15,8 +15,90 @@ import re
 from typing import NamedTuple
 
 
+class Span(NamedTuple):
+    """A half-open character range into the original MatchSpec source."""
+
+    start: int
+    end: int
+
+
+class GuidanceHint(NamedTuple):
+    """One next step for a failure, with a stable machine-readable code."""
+
+    text: str
+    hint_code: str
+
+
 class InvalidMatchSpec(ValueError):
     """Raised when a MatchSpec string does not follow the CEP 29 grammar."""
+
+    message: str
+    source: str | None
+    span: Span | None
+    cause: str | None
+    hints: tuple[GuidanceHint, ...]
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        source: str | None = None,
+        span: Span | None = None,
+        cause: str | None = None,
+        hints: tuple[GuidanceHint, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.source = source
+        self.span = span
+        self.cause = cause
+        self.hints = hints
+
+    def __str__(self) -> str:
+        lines: list[str] = []
+        if self.source is not None and self.span is not None:
+            lines.extend(self._format_location())
+        lines.append(f"InvalidMatchSpec: {self.message}".replace("\n", "\n  "))
+        if self.cause:
+            lines.append("")
+            lines.append(f"Cause: {self.cause}")
+        if self.hints:
+            if not self.cause:
+                lines.append("")
+            lines.append("Next steps:")
+            for hint in self.hints:
+                lines.append(f"  - ({hint.hint_code}) {hint.text}")
+        return "\n".join(lines)
+
+    def _format_location(self) -> list[str]:
+        assert self.source is not None and self.span is not None
+        source = self.source
+        start = max(0, min(self.span.start, len(source)))
+        line = source.count("\n", 0, start) + 1
+        line_start = source.rfind("\n", 0, start) + 1
+        line_end = source.find("\n", start)
+        if line_end < 0:
+            line_end = len(source)
+        column = start - line_start + 1
+        prefix = source[line_start:start].expandtabs(4)
+        span_start = min(start, line_end)
+        span_end = max(span_start, min(self.span.end, line_end))
+        carets = "^" * max(1, span_end - span_start)
+        return [
+            f'  File "<matchspec>", line {line}, column {column}',
+            "    " + source[line_start:line_end].expandtabs(4),
+            "    " + " " * len(prefix) + carets,
+        ]
+
+
+def _locate(source: str, value: str, start: int = 0) -> Span | None:
+    """Best-effort span for a validated value, or ``None`` when it cannot be found."""
+    if not value:
+        return None
+    index = source.find(value, start)
+    if index < 0:
+        return None
+    return Span(index, index + len(value))
 
 
 class MatchSpec(NamedTuple):
@@ -88,17 +170,46 @@ def balanced_parens(version: str) -> bool:
 def validate_version(version: str, source: str) -> None:
     if version.endswith((",", "|", "(")) or version in ONE_CHAR_OPS + TWO_CHAR_OPS:
         raise InvalidMatchSpec(
-            f"incomplete version expression {version!r} in {source!r}"
+            f"incomplete version expression {version!r}",
+            source=source,
+            span=_locate(source, version),
+            cause="A version expression must name a version, not stop at an operator.",
+            hints=(
+                GuidanceHint(
+                    "add the missing version after the operator",
+                    "complete_version_expression",
+                ),
+            ),
         )
     if not balanced_parens(version):
         raise InvalidMatchSpec(
-            f"unbalanced parentheses in version {version!r} in {source!r}"
+            f"unbalanced parentheses in version {version!r}",
+            source=source,
+            span=_locate(source, version),
+            cause="Every '(' in a version expression needs a matching ')'.",
+            hints=(
+                GuidanceHint(
+                    "add or remove a parenthesis to balance the expression",
+                    "balance_version_parentheses",
+                ),
+            ),
         )
 
 
 def validate_build(build: str, source: str) -> None:
     if not BUILD_RE.match(build):
-        raise InvalidMatchSpec(f"invalid build {build!r} in {source!r}")
+        raise InvalidMatchSpec(
+            f"invalid build {build!r}",
+            source=source,
+            span=_locate(source, build),
+            cause="A build cannot contain whitespace, ',', '|', brackets, parentheses, or '='.",
+            hints=(
+                GuidanceHint(
+                    "use valid build characters",
+                    "use_valid_build_characters",
+                ),
+            ),
+        )
 
 
 def build_matchspec(
@@ -113,7 +224,18 @@ def build_matchspec(
     name_validated: bool = False,
 ) -> MatchSpec:
     if not name or (not name_validated and not NAME_RE.match(name)):
-        raise InvalidMatchSpec(f"invalid package name {name!r} in {source!r}")
+        raise InvalidMatchSpec(
+            f"invalid package name {name!r}",
+            source=source,
+            span=_locate(source, name),
+            cause="Package names use only letters, digits, '.', '-', '_', and '*'.",
+            hints=(
+                GuidanceHint(
+                    "use letters, digits, '.', '-', '_', or '*'",
+                    "use_valid_package_name",
+                ),
+            ),
+        )
     if version is not None:
         validate_version(version, source)
     if build is not None:
@@ -130,7 +252,16 @@ def build_matchspec(
     brackets: dict[str, str] = {}
     for key, value in bracket_items:
         if key in brackets:
-            raise InvalidMatchSpec(f"duplicate key {key!r} in {source!r}")
+            first = source.find(key)
+            raise InvalidMatchSpec(
+                f"duplicate key {key!r}",
+                source=source,
+                span=_locate(source, key, first + 1 if first >= 0 else 0),
+                cause="Each bracket key may appear only once.",
+                hints=(
+                    GuidanceHint("remove the duplicate key", "remove_duplicate_key"),
+                ),
+            )
         brackets[key] = value
 
     subdir: str | None = None
