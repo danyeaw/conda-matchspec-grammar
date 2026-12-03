@@ -8,8 +8,7 @@ import pytest
 
 from benchmarks.parsers import PARSERS
 from benchmarks.spec_pool import SPEC_POOL
-from conda_matchspec_grammar.assembly import MatchSpec
-from conda_matchspec_grammar.matchspec import InvalidMatchSpec
+from conda_matchspec_grammar.assembly import InvalidMatchSpec, MatchSpec
 
 
 def _result(parse, spec: str) -> MatchSpec | None:
@@ -21,7 +20,7 @@ def _result(parse, spec: str) -> MatchSpec | None:
 
 def test_all_parsers_agree() -> None:
     for spec in SPEC_POOL:
-        expected = _result(PARSERS["recursive"], spec)
+        expected = _result(PARSERS["handwritten_peg"], spec)
         for name, parse in PARSERS.items():
             assert _result(parse, spec) == expected, f"{name}: {spec!r}"
 

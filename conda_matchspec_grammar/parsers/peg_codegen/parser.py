@@ -1,10 +1,10 @@
-"""A fast scannerless PEG front end for MatchSpec.
+"""A PEG codegen front end for MatchSpec.
 
-The parser class lives in ``matchspec_fast_peg_parser.py``, which is generated
-from ``matchspec.peg`` by ``python -m tools.build_fast_peg_parser``. The
-generated module matches the raw string with direct control flow and calls the
-semantic actions in ``fast_peg_actions.py``. It imports only ``re`` and the
-package's own modules.
+The parser class lives in ``generated.py``, which is generated from
+``parsers/parsimonious/grammar.peg`` by
+``python -m tools.build_peg_codegen_parser``. The generated module matches the
+raw string with direct control flow and calls the semantic actions in
+``actions.py``. It imports only ``re`` and the package's own modules.
 
 This wrapper matches the other front ends: the uncached entry point is
 ``_parse_uncached``, the public ``parse_matchspec`` uses an ``lru_cache`` of
@@ -14,13 +14,13 @@ dict.
 
 from functools import lru_cache
 
-from .assembly import MatchSpec
-from .matchspec_fast_peg_parser import MatchSpecFastPegParser
+from ...assembly import MatchSpec
+from .generated import PegCodegenParser
 
 
 def _parse_uncached(spec: str) -> MatchSpec:
     """Parse a MatchSpec string without consulting the cache."""
-    return MatchSpecFastPegParser(spec).parse()
+    return PegCodegenParser(spec).parse()
 
 
 @lru_cache(maxsize=2048)
@@ -46,6 +46,6 @@ def _parse_cached(
 
 
 def parse_matchspec(spec: str) -> MatchSpec:
-    """Parse a MatchSpec string with the fast PEG front end."""
+    """Parse a MatchSpec string with the PEG codegen front end."""
     channel, subdir, name, version, build, brackets = _parse_cached(spec)
     return MatchSpec(channel, subdir, name, version, build, dict(brackets))

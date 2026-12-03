@@ -1,9 +1,9 @@
-"""A Lark front end for MatchSpec, using the grammar in ``matchspec.lark``.
+"""A Lark front end for MatchSpec, using the grammar in ``grammar.lark``.
 
 The grammar is built with ``parser="lalr"``. Every terminal is supplied by
 :class:`MatchSpecLexer`, which wraps :func:`conda_matchspec_grammar.tokenizer.tokenize`
-so quoting, escaping, comments, and the channel group behave like the single-pass
-reference parser. The lexer normalizes the token stream so the grammar has no
+so quoting, escaping, comments, and the channel group behave like the handwritten
+PEG parser. The lexer normalizes the token stream so the grammar has no
 channel or subdir productions and no ambiguous whitespace rules.
 """
 
@@ -15,8 +15,8 @@ from lark import Token as LarkToken
 from lark.exceptions import UnexpectedInput, VisitError
 from lark.lexer import Lexer
 
-from .assembly import InvalidMatchSpec, MatchSpec
-from .tokenizer import (
+from ...assembly import InvalidMatchSpec, MatchSpec
+from ...tokenizer import (
     CHANNEL_SEP,
     COMMA,
     LBRACKET,
@@ -26,9 +26,9 @@ from .tokenizer import (
     Token,
     tokenize,
 )
-from .tree_actions import CHANNEL, MatchSpecActions
+from ..lark_actions import CHANNEL, MatchSpecActions
 
-GRAMMAR_FILE = os.path.join(os.path.dirname(__file__), "matchspec.lark")
+GRAMMAR_FILE = os.path.join(os.path.dirname(__file__), "grammar.lark")
 
 OP_TERMINALS = {
     "=": "OP_EQ",

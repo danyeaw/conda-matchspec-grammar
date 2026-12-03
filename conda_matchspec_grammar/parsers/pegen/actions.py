@@ -1,7 +1,7 @@
 """Semantic helpers called by the actions in the generated Pegen parser.
 
-``matchspec.pegen`` is compiled into ``matchspec_parser.py``. Its actions call
-the functions here to unquote string atoms and to hand the raw pieces to
+``grammar.pegen`` is compiled into ``generated.py``. Its actions call the
+functions here to unquote string atoms and to hand the raw pieces to
 :func:`conda_matchspec_grammar.assembly.build_matchspec`, which keeps
 validation, fuzzy ``=`` promotion, and bracket promotion shared with the other
 front ends.
@@ -11,7 +11,7 @@ import token
 from tokenize import TokenInfo
 from typing import NamedTuple
 
-from .assembly import MatchSpec, build_matchspec
+from ...assembly import MatchSpec, build_matchspec
 
 
 class ParsedMatchSpec(NamedTuple):

@@ -8,7 +8,7 @@ were produced with ``conda.models.match_spec._parse_spec_str_v3`` and
 
 from typing import NamedTuple
 
-from conda_matchspec_grammar.matchspec import MatchSpec
+from conda_matchspec_grammar.assembly import MatchSpec
 
 
 class Case(NamedTuple):

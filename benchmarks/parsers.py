@@ -1,28 +1,38 @@
 """Uncached parser callables used by the benchmarks.
 
-The single-pass reference parser, regex, parsimonious, TatSu, Pegen, and fast PEG
-front ends cache parse results, so the benchmarks call their private
+The handwritten PEG, regex, parsimonious, TatSu, Pegen, and PEG codegen front
+ends cache parse results, so the benchmarks call their private
 ``_parse_uncached`` functions instead of the public wrappers.
 """
 
-from conda_matchspec_grammar import (
-    fast_peg_parser,
-    lark_parser,
-    matchspec,
-    parsimonious_parser,
-    pegen_parser,
-    pure_lark_parser,
-    regex_parser,
-    tatsu_parser,
+from conda_matchspec_grammar.parsers.handwritten_peg.parser import (
+    _parse_uncached as parse_handwritten_peg,
 )
+from conda_matchspec_grammar.parsers.lark_contextual_lexer import (
+    parse_matchspec as parse_lark_contextual_lexer,
+)
+from conda_matchspec_grammar.parsers.lark_custom_lexer import (
+    parse_matchspec as parse_lark_custom_lexer,
+)
+from conda_matchspec_grammar.parsers.parsimonious.parser import (
+    _parse_uncached as parse_parsimonious,
+)
+from conda_matchspec_grammar.parsers.peg_codegen.parser import (
+    _parse_uncached as parse_peg_codegen,
+)
+from conda_matchspec_grammar.parsers.pegen.parser import (
+    _parse_uncached as parse_pegen,
+)
+from conda_matchspec_grammar.parsers.regex.parser import _parse_uncached as parse_regex
+from conda_matchspec_grammar.parsers.tatsu.parser import _parse_uncached as parse_tatsu
 
 PARSERS = {
-    "recursive": matchspec._parse_uncached,
-    "fast_peg": fast_peg_parser._parse_uncached,
-    "regex": regex_parser._parse_uncached,
-    "lalr": lark_parser.parse_matchspec,
-    "pure": pure_lark_parser.parse_matchspec,
-    "parsimonious": parsimonious_parser._parse_uncached,
-    "pegen": pegen_parser._parse_uncached,
-    "tatsu": tatsu_parser._parse_uncached,
+    "handwritten_peg": parse_handwritten_peg,
+    "peg_codegen": parse_peg_codegen,
+    "regex": parse_regex,
+    "lark_custom_lexer": parse_lark_custom_lexer,
+    "lark_contextual_lexer": parse_lark_contextual_lexer,
+    "parsimonious": parse_parsimonious,
+    "pegen": parse_pegen,
+    "tatsu": parse_tatsu,
 }

@@ -4,9 +4,8 @@ import token
 
 import pytest
 
-from conda_matchspec_grammar.assembly import MatchSpec
-from conda_matchspec_grammar.matchspec import InvalidMatchSpec
-from conda_matchspec_grammar.pegen_parser import (
+from conda_matchspec_grammar.assembly import InvalidMatchSpec, MatchSpec
+from conda_matchspec_grammar.parsers.pegen.parser import (
     MatchSpecTokenizer,
     ParsedMatchSpec,
     parse_matchspec,

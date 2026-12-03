@@ -2,9 +2,8 @@
 
 import pytest
 
-from conda_matchspec_grammar.assembly import MatchSpec
-from conda_matchspec_grammar.matchspec import InvalidMatchSpec
-from conda_matchspec_grammar.tatsu_parser import (
+from conda_matchspec_grammar.assembly import InvalidMatchSpec, MatchSpec
+from conda_matchspec_grammar.parsers.tatsu.parser import (
     _parser,
     parse_matchspec,
     parse_tree,

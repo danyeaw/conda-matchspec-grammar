@@ -1,11 +1,11 @@
-"""A pure Lark front end for MatchSpec, using ``matchspec_pure.lark``.
+"""A contextual-lexer Lark front end for MatchSpec, using ``grammar.lark``.
 
 Every terminal is declared in the grammar, so Lark generates both the LALR
 parser and its contextual lexer. There is no custom :class:`~lark.lexer.Lexer`
 and no Python token-stream rewriting; whitespace, comments, and bracket
 separators are handled entirely by terminals and rules. The parse tree is
-assembled by the same :class:`~conda_matchspec_grammar.tree_actions.MatchSpecActions`
-mixin as the hybrid front end.
+assembled by the same :class:`~conda_matchspec_grammar.parsers.lark_actions.MatchSpecActions`
+mixin as the custom-lexer front end.
 """
 
 import os
@@ -14,10 +14,10 @@ from lark import Lark, Transformer, Tree
 from lark import Token as LarkToken
 from lark.exceptions import UnexpectedInput, VisitError
 
-from .assembly import InvalidMatchSpec, MatchSpec
-from .tree_actions import MatchSpecActions
+from ...assembly import InvalidMatchSpec, MatchSpec
+from ..lark_actions import MatchSpecActions
 
-GRAMMAR_FILE = os.path.join(os.path.dirname(__file__), "matchspec_pure.lark")
+GRAMMAR_FILE = os.path.join(os.path.dirname(__file__), "grammar.lark")
 
 
 def _unquote(raw: str) -> str:
@@ -38,7 +38,7 @@ def _unquote(raw: str) -> str:
 
 
 class PureMatchSpecTransformer(MatchSpecActions, Transformer):
-    """Turn a pure-grammar parse tree into a MatchSpec."""
+    """Turn a contextual-lexer parse tree into a MatchSpec."""
 
     def __init__(self, source: str) -> None:
         self.source = source
@@ -93,7 +93,7 @@ def parse_tree(spec: str) -> Tree:
 
 
 def parse_matchspec(spec: str) -> MatchSpec:
-    """Parse a MatchSpec string with the pure Lark front end."""
+    """Parse a MatchSpec string with the contextual-lexer Lark front end."""
     tree = parse_tree(spec)
     try:
         return PureMatchSpecTransformer(spec).transform(tree)

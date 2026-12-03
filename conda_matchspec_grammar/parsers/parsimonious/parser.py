@@ -1,7 +1,7 @@
-"""A parsimonious front end for MatchSpec, using ``matchspec.peg``.
+"""A parsimonious front end for MatchSpec, using ``grammar.peg``.
 
 Parsimonious is an interpretive PEG parser, so this front end is scannerless:
-the grammar in ``matchspec.peg`` matches the raw string directly, with
+the grammar in ``grammar.peg`` matches the raw string directly, with
 whitespace and comments expressed as rules rather than lexer behavior. Every
 grammar rule is a real PEG expression and the semantics are applied by walking
 the parse tree with a :class:`~parsimonious.nodes.NodeVisitor`.
@@ -18,9 +18,9 @@ from parsimonious.exceptions import ParseError  # type: ignore[import-untyped]
 from parsimonious.grammar import Grammar  # type: ignore[import-untyped]
 from parsimonious.nodes import Node, NodeVisitor  # type: ignore[import-untyped]
 
-from .assembly import InvalidMatchSpec, MatchSpec, build_matchspec
+from ...assembly import InvalidMatchSpec, MatchSpec, build_matchspec
 
-GRAMMAR_FILE = os.path.join(os.path.dirname(__file__), "matchspec.peg")
+GRAMMAR_FILE = os.path.join(os.path.dirname(__file__), "grammar.peg")
 
 
 def _unquote(raw: str) -> str:

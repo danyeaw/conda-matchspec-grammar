@@ -1,10 +1,10 @@
 """A shared MatchSpec tokenizer for the grammar-driven front ends.
 
-The LALR, regex, and Pegen front ends scan MatchSpec strings with these token
-kinds so quoting, escaping, comments, and the ``::`` channel group behave the
-same way everywhere. The single-pass reference parser in
-:mod:`conda_matchspec_grammar.matchspec` does not use this module; it reads the
-character stream directly.
+The custom-lexer Lark, regex, and Pegen front ends scan MatchSpec strings with
+these token kinds so quoting, escaping, comments, and the ``::`` channel group
+behave the same way everywhere. The handwritten PEG parser in
+:mod:`conda_matchspec_grammar.parsers.handwritten_peg` does not use this module;
+it reads the character stream directly.
 """
 
 import re

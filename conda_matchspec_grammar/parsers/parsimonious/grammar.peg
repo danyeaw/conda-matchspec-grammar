@@ -1,10 +1,10 @@
 # Parsimonious grammar for conda's MatchSpec (CEP 29).
 #
-# This is a scannerless PEG port of ``matchspec_pure.lark``. Whitespace is
-# significant, so it is matched by the ``ws`` rule and never skipped. Each
-# ordered choice mirrors the pure grammar's production order; in particular
-# ``eq`` is ``"=" !"="`` so that ``foo==1.2`` is a direct version, not a fuzzy
-# ``=1.2`` version.
+# This is a scannerless PEG port of ``parsers/lark_contextual_lexer/grammar.lark``.
+# Whitespace is significant, so it is matched by the ``ws`` rule and never
+# skipped. Each ordered choice mirrors the contextual-lexer grammar's production
+# order; in particular ``eq`` is ``"=" !"="`` so that ``foo==1.2`` is a direct
+# version, not a fuzzy ``=1.2`` version.
 
 matchspec = ws? channel? package brackets? !"[" ws? comment? end
 

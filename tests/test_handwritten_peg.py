@@ -1,7 +1,8 @@
 import pytest
 
 from conda_matchspec_grammar import tokenizer
-from conda_matchspec_grammar.matchspec import InvalidMatchSpec, parse_matchspec
+from conda_matchspec_grammar.assembly import InvalidMatchSpec
+from conda_matchspec_grammar.parsers.handwritten_peg import parse_matchspec
 from tests.corpus import CORPUS, NEGATIVE_CASES, Case
 
 
@@ -84,11 +85,11 @@ def test_parser_errors_carry_a_position() -> None:
         parse_matchspec("foo[]")
 
 
-def test_reference_parser_does_not_use_the_shared_tokenizer(
+def test_handwritten_parser_does_not_use_the_shared_tokenizer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def fail(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the reference parser must not tokenize")
+        raise AssertionError("the handwritten PEG parser must not tokenize")
 
     monkeypatch.setattr(tokenizer, "tokenize", fail)
     monkeypatch.setattr(tokenizer, "_tokenize_raw", fail)

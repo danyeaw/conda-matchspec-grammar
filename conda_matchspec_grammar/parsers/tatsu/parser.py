@@ -1,4 +1,4 @@
-"""A TatSu front end for MatchSpec, using ``matchspec.tatsu``.
+"""A TatSu front end for MatchSpec, using ``grammar.tatsu``.
 
 TatSu compiles the EBNF-style PEG grammar into a packrat parser. Like the
 parsimonious front end, this one is scannerless: whitespace, comments, and
@@ -14,9 +14,9 @@ from functools import lru_cache
 import tatsu  # type: ignore[import-untyped]
 from tatsu.exceptions import ParseError  # type: ignore[import-untyped]
 
-from .assembly import InvalidMatchSpec, MatchSpec, build_matchspec
+from ...assembly import InvalidMatchSpec, MatchSpec, build_matchspec
 
-GRAMMAR_FILE = os.path.join(os.path.dirname(__file__), "matchspec.tatsu")
+GRAMMAR_FILE = os.path.join(os.path.dirname(__file__), "grammar.tatsu")
 
 
 def _unquote(raw: str) -> str:

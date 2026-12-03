@@ -1,4 +1,4 @@
-"""A regex-driven MatchSpec parser, the third front end.
+"""A regex-driven MatchSpec front end.
 
 This module implements the CEP 29 MatchSpec syntax as a pipeline of compiled
 regular expressions and small quote-aware scanners. It is modeled on conda's own
@@ -7,23 +7,23 @@ extracts the comment, the ``::`` channel group, the bracket section, and the
 positional package fields, then hands the raw pieces to
 :func:`conda_matchspec_grammar.assembly.build_matchspec`. Validation, fuzzy
 ``=`` promotion, and bracket promotion therefore stay shared with the
-single-pass reference parser and the Lark front ends.
+handwritten PEG parser and the Lark front ends.
 
 The parser caches immutable fields by input string, mirroring
-:mod:`conda_matchspec_grammar.matchspec`, and returns a fresh ``MatchSpec`` and
-``brackets`` dict on every call.
+:mod:`conda_matchspec_grammar.parsers.handwritten_peg`, and returns a fresh
+``MatchSpec`` and ``brackets`` dict on every call.
 """
 
 import re
 from functools import lru_cache
 
-from .assembly import (
+from ...assembly import (
     NAME_RE,
     InvalidMatchSpec,
     MatchSpec,
     build_matchspec,
 )
-from .tokenizer import (
+from ...tokenizer import (
     COMMA,
     LBRACKET,
     OP,

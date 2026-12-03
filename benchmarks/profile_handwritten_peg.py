@@ -1,20 +1,20 @@
-"""Profile the single-pass reference MatchSpec parser.
+"""Profile the handwritten PEG MatchSpec parser.
 
 The harness separates attribution from measurement.  Timing commands use
 ``time.perf_counter_ns`` with several rounds and report medians; profiler
 commands use ``cProfile`` or manual checkpoints and must not be read as timings.
-All uncached measurements call ``matchspec._parse_uncached`` directly so the
-public ``lru_cache`` cannot mask costs.  Caches are cleared before each cold
+All uncached measurements call ``handwritten_peg._parse_uncached`` directly so
+the public ``lru_cache`` cannot mask costs.  Caches are cleared before each cold
 phase.
 
 Usage:
 
-    python benchmarks/profile_recursive.py timing
-    python benchmarks/profile_recursive.py scaling
-    python benchmarks/profile_recursive.py counts
-    python benchmarks/profile_recursive.py cprofile [--dump]
-    python benchmarks/profile_recursive.py micro
-    python benchmarks/profile_recursive.py allocation
+    python benchmarks/profile_handwritten_peg.py timing
+    python benchmarks/profile_handwritten_peg.py scaling
+    python benchmarks/profile_handwritten_peg.py counts
+    python benchmarks/profile_handwritten_peg.py cprofile [--dump]
+    python benchmarks/profile_handwritten_peg.py micro
+    python benchmarks/profile_handwritten_peg.py allocation
 
 Artifacts, when requested, go to ``.benchmark/`` which is ignored by git.
 """
@@ -38,8 +38,10 @@ if __package__ in (None, ""):
 
 from benchmarks import workloads
 from benchmarks.spec_pool import SPEC_POOL
-from conda_matchspec_grammar import matchspec, regex_parser, tokenizer
-from conda_matchspec_grammar.matchspec import InvalidMatchSpec
+from conda_matchspec_grammar import tokenizer
+from conda_matchspec_grammar.assembly import InvalidMatchSpec
+from conda_matchspec_grammar.parsers.handwritten_peg import parser as handwritten_peg
+from conda_matchspec_grammar.parsers.regex import parser as regex_parser
 
 ROUNDS = 5
 RUNS = 3
@@ -107,7 +109,7 @@ def _print_table(headers: Sequence[str], rows: Sequence[Sequence[Any]]) -> None:
 
 
 def _print_header() -> None:
-    parameters = matchspec._parse_cached.cache_parameters()
+    parameters = handwritten_peg._parse_cached.cache_parameters()
     print(f"python: {platform.python_version()}")
     print(f"platform: {platform.platform()}")
     print(f"lru_cache maxsize: {parameters['maxsize']}")
@@ -124,7 +126,7 @@ def _cache_line(info: Any) -> str:
 
 
 def _clear_caches() -> None:
-    matchspec._parse_cached.cache_clear()
+    handwritten_peg._parse_cached.cache_clear()
     regex_parser._parse_cached.cache_clear()
 
 
@@ -203,7 +205,7 @@ def _collect_channel_summary(specs: Sequence[str]) -> _ChannelSummary:
     calls = 0
     specs_with_separator = 0
     characters_scanned = 0
-    original = matchspec.Parser.channel_group
+    original = handwritten_peg.Parser.channel_group
 
     def wrapped(self: Any) -> str | None:
         nonlocal calls, specs_with_separator, characters_scanned
@@ -213,12 +215,12 @@ def _collect_channel_summary(specs: Sequence[str]) -> _ChannelSummary:
             characters_scanned += self.channel_sep - self.pos
         return original(self)
 
-    matchspec.Parser.channel_group = wrapped  # type: ignore[method-assign]
+    handwritten_peg.Parser.channel_group = wrapped  # type: ignore[method-assign]
     try:
         for spec in specs:
-            _attempt(matchspec._parse_uncached, spec)
+            _attempt(handwritten_peg._parse_uncached, spec)
     finally:
-        matchspec.Parser.channel_group = original  # type: ignore[method-assign]
+        handwritten_peg.Parser.channel_group = original  # type: ignore[method-assign]
     return _ChannelSummary(calls, specs_with_separator, characters_scanned)
 
 
@@ -240,12 +242,12 @@ def _instrumented_parser() -> Iterator[dict[str, _Timer]]:
         setattr(target, name, timer.wrap(original))
         patches.append((target, name, original))
 
-    patch(matchspec.Parser, "parse", timers["parse"])
-    patch(matchspec.Parser, "channel_group", timers["channel_group"])
-    patch(matchspec.Parser, "package", timers["package"])
-    patch(matchspec.Parser, "version_part", timers["version_part"])
-    patch(matchspec.Parser, "brackets", timers["brackets"])
-    patch(matchspec, "build_matchspec", timers["build_matchspec"])
+    patch(handwritten_peg.Parser, "parse", timers["parse"])
+    patch(handwritten_peg.Parser, "channel_group", timers["channel_group"])
+    patch(handwritten_peg.Parser, "package", timers["package"])
+    patch(handwritten_peg.Parser, "version_part", timers["version_part"])
+    patch(handwritten_peg.Parser, "brackets", timers["brackets"])
+    patch(handwritten_peg, "build_matchspec", timers["build_matchspec"])
     try:
         yield timers
     finally:
@@ -272,15 +274,15 @@ def command_timing() -> None:
         per_second = len(specs) / (total_ns / 1_000_000_000)
         rows.append((label, len(specs), _format_ns(per_spec), f"{per_second:,.0f}"))
 
-    add("recursive uncached pool", matchspec._parse_uncached, SPEC_POOL)
+    add("handwritten_peg uncached pool", handwritten_peg._parse_uncached, SPEC_POOL)
     add(
-        "recursive uncached accepted",
-        matchspec._parse_uncached,
+        "handwritten_peg uncached accepted",
+        handwritten_peg._parse_uncached,
         workloads.ACCEPTED_SPECS,
     )
     add(
-        "recursive uncached rejected",
-        matchspec._parse_uncached,
+        "handwritten_peg uncached rejected",
+        handwritten_peg._parse_uncached,
         workloads.REJECTED_SPECS,
     )
     add(
@@ -291,27 +293,27 @@ def command_timing() -> None:
 
     _clear_caches()
     for spec in SPEC_POOL:
-        _attempt(matchspec.parse_matchspec, spec)
-    populated = matchspec._parse_cached.cache_info()
-    add("recursive warm cache pool", matchspec.parse_matchspec, SPEC_POOL)
-    after_pool = matchspec._parse_cached.cache_info()
+        _attempt(handwritten_peg.parse_matchspec, spec)
+    populated = handwritten_peg._parse_cached.cache_info()
+    add("handwritten_peg warm cache pool", handwritten_peg.parse_matchspec, SPEC_POOL)
+    after_pool = handwritten_peg._parse_cached.cache_info()
 
     _clear_caches()
     for spec in workloads.ACCEPTED_SPECS:
-        _attempt(matchspec.parse_matchspec, spec)
+        _attempt(handwritten_peg.parse_matchspec, spec)
     add(
-        "recursive warm cache accepted",
-        matchspec.parse_matchspec,
+        "handwritten_peg warm cache accepted",
+        handwritten_peg.parse_matchspec,
         workloads.ACCEPTED_SPECS,
     )
-    after_accepted = matchspec._parse_cached.cache_info()
+    after_accepted = handwritten_peg._parse_cached.cache_info()
 
     _print_table(("workload", "specs", "median/spec", "specs/sec"), rows)
     print()
     print("uncached shape subsets")
     shape_rows: list[tuple[Any, ...]] = []
     for shape, specs in workloads.SHAPE_SUBSETS.items():
-        total_ns = _time_pass(matchspec._parse_uncached, specs)
+        total_ns = _time_pass(handwritten_peg._parse_uncached, specs)
         per_spec = total_ns / len(specs)
         per_second = len(specs) / (total_ns / 1_000_000_000)
         shape_rows.append(
@@ -327,7 +329,7 @@ def command_timing() -> None:
     print(
         "- rejected specs are not cached, so warm rows still pay their full parse cost"
     )
-    maxsize = matchspec._parse_cached.cache_parameters()["maxsize"]
+    maxsize = handwritten_peg._parse_cached.cache_parameters()["maxsize"]
     if maxsize is not None and len(SPEC_POOL) > maxsize:
         print(
             f"- pool size {len(SPEC_POOL)} exceeds maxsize {maxsize}; "
@@ -350,7 +352,7 @@ def command_scaling() -> None:
             spec = workloads.SCALING_SPECS[shape][length]
             repeats = max(1, SCALING_TARGET_CHARS // length)
             total_ns = _time_pass(
-                matchspec._parse_uncached,
+                handwritten_peg._parse_uncached,
                 (spec,),
                 repeat=repeats,
             )
@@ -383,7 +385,7 @@ def command_counts() -> None:
     tokens = _collect_token_summary(SPEC_POOL)
     channels = _collect_channel_summary(SPEC_POOL)
 
-    print("shared tokenizer (LALR, regex, and Pegen front ends)")
+    print("shared tokenizer (custom-lexer Lark, regex, and Pegen front ends)")
     print(f"  specs: {tokens.specs:,}")
     print(f"  tokenized: {tokens.tokenized:,}")
     print(f"  untokenizable: {tokens.untokenizable:,}")
@@ -398,7 +400,7 @@ def command_counts() -> None:
         f"max {max(tokens.per_spec)}"
     )
     print()
-    print("reference parser channel group")
+    print("handwritten PEG parser channel group")
     print(f"  channel_group calls: {channels.calls:,}")
     print(f"  specs with '::': {channels.specs_with_separator:,}")
     print(f"  characters scanned in channel prefixes: {channels.characters_scanned:,}")
@@ -406,11 +408,11 @@ def command_counts() -> None:
     print("cache")
     _clear_caches()
     for spec in workloads.REPEATED_USE_SPECS:
-        _attempt(matchspec.parse_matchspec, spec)
-    first = matchspec._parse_cached.cache_info()
+        _attempt(handwritten_peg.parse_matchspec, spec)
+    first = handwritten_peg._parse_cached.cache_info()
     for spec in workloads.REPEATED_USE_SPECS:
-        _attempt(matchspec.parse_matchspec, spec)
-    second = matchspec._parse_cached.cache_info()
+        _attempt(handwritten_peg.parse_matchspec, spec)
+    second = handwritten_peg._parse_cached.cache_info()
     print(
         f"  repeated-use workload ({len(workloads.REPEATED_USE_SPECS):,} specs, "
         "two passes)"
@@ -439,12 +441,12 @@ def command_cprofile(dump: bool) -> None:
     profiler = cProfile.Profile()
     profiler.enable()
     for spec in SPEC_POOL:
-        _attempt(matchspec._parse_uncached, spec)
+        _attempt(handwritten_peg._parse_uncached, spec)
     profiler.disable()
 
     if dump:
         _ensure_artifact_dir()
-        path = ARTIFACT_DIR / "recursive.prof"
+        path = ARTIFACT_DIR / "handwritten_peg.prof"
         profiler.dump_stats(str(path))
         print(f"wrote {path}")
 
@@ -460,7 +462,7 @@ def command_micro() -> None:
     with _instrumented_parser() as timers:
         start = time.perf_counter_ns()
         for spec in SPEC_POOL:
-            _attempt(matchspec._parse_uncached, spec)
+            _attempt(handwritten_peg._parse_uncached, spec)
         total = time.perf_counter_ns() - start
 
     rows: list[tuple[Any, ...]] = []
@@ -486,14 +488,14 @@ def command_allocation() -> None:
     _print_header()
     tokens = _collect_token_summary(SPEC_POOL)
     channels = _collect_channel_summary(SPEC_POOL)
-    print("shared tokenizer counts (not used by the reference parser)")
+    print("shared tokenizer counts (not used by the handwritten PEG parser)")
     print(f"  Token objects: {tokens.tokens:,}")
     print(
         f"  WS tokens: {tokens.ws_tokens:,} "
         f"({_share(tokens.ws_tokens, tokens.tokens):.1f}%)"
     )
     print()
-    print("reference parser scan")
+    print("handwritten PEG parser scan")
     print(f"  channel_group calls: {channels.calls:,}")
     print(f"  specs with '::': {channels.specs_with_separator:,}")
     print(f"  characters scanned in channel prefixes: {channels.characters_scanned:,}")
@@ -502,7 +504,7 @@ def command_allocation() -> None:
     gc.collect()
     tracemalloc.start()
     for spec in SPEC_POOL:
-        _attempt(matchspec._parse_uncached, spec)
+        _attempt(handwritten_peg._parse_uncached, spec)
     current, peak = tracemalloc.get_traced_memory()
     snapshot = tracemalloc.take_snapshot()
     tracemalloc.stop()
@@ -532,7 +534,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cprofile_parser.add_argument(
         "--dump",
         action="store_true",
-        help="write .benchmark/recursive.prof",
+        help="write .benchmark/handwritten_peg.prof",
     )
     subparsers.add_parser(
         "micro",

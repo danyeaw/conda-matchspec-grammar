@@ -1,23 +1,24 @@
 """Grammar-independent transformer actions shared by the Lark front ends.
 
-The hybrid front end in :mod:`conda_matchspec_grammar.lark_parser` and the pure
-grammar front end in :mod:`conda_matchspec_grammar.pure_lark_parser` produce
-trees with the same pieces: an optional channel, a ``package`` tuple, bracket
-item tuples, and the whitespace and separator tokens that carry MatchSpec's
-whitespace rules. This mixin turns those pieces into a :class:`MatchSpec`
-through :func:`conda_matchspec_grammar.assembly.build_matchspec`. Each front end
-keeps only the actions for its own extra rules.
+The custom-lexer front end in :mod:`conda_matchspec_grammar.parsers.lark_custom_lexer`
+and the contextual-lexer front end in
+:mod:`conda_matchspec_grammar.parsers.lark_contextual_lexer` produce trees with
+the same pieces: an optional channel, a ``package`` tuple, bracket item tuples,
+and the whitespace and separator tokens that carry MatchSpec's whitespace rules.
+This mixin turns those pieces into a :class:`MatchSpec` through
+:func:`conda_matchspec_grammar.assembly.build_matchspec`. Each front end keeps
+only the actions for its own extra rules.
 """
 
 from lark import Token as LarkToken
 
-from .assembly import MatchSpec, build_matchspec
+from ..assembly import MatchSpec, build_matchspec
 
 CHANNEL = "CHANNEL"
 
 
 class MatchSpecActions:
-    """Transformer mixin shared by the hybrid and pure grammars."""
+    """Transformer mixin shared by the custom-lexer and contextual-lexer grammars."""
 
     source: str
 

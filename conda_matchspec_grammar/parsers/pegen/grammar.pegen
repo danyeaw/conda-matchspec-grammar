@@ -1,9 +1,11 @@
 # Pegen grammar for conda's MatchSpec (CEP 29).
 #
-# This is a token-level PEG port of the rules in ``matchspec.peg`` and
-# ``matchspec_pure.lark``. It is consumed by ``python -m pegen`` and the
-# generated parser in ``matchspec_parser.py``; ``pegen_parser.py`` supplies the
-# tokenizer and ``pegen_support.py`` the semantic helpers the actions call.
+# This is a token-level PEG port of the rules in
+# ``parsers/parsimonious/grammar.peg`` and
+# ``parsers/lark_contextual_lexer/grammar.lark``. It is consumed by
+# ``python -m pegen`` and the generated parser in ``generated.py``;
+# ``parser.py`` supplies the tokenizer and ``actions.py`` the semantic helpers
+# the actions call.
 #
 # The tokenizer is the one the other front ends use, so a ``TEXT`` token is
 # presented to pegen as ``NAME``, whitespace as ``NEWLINE``, quoted strings as
@@ -15,7 +17,7 @@
 # expressed with ``?`` and defaulted in the action of its enclosing rule.
 
 @subheader """
-from .pegen_support import assemble, atom
+from .actions import assemble, atom
 """
 
 start: matchspec ENDMARKER { matchspec }
@@ -33,7 +35,8 @@ package: name=NAME vf=version_opt? { (name.string, vf or (None, None, False)) }
 
 # A bare "=" after the name is the fuzzy separator. Whitespace introduces a
 # version that may itself start with "=", while a directly attached version can
-# only start with one of version_start's operators, as in matchspec.py.
+# only start with one of version_start's operators, as in the handwritten PEG
+# parser.
 version_opt: '=' vf=version_field b=build_opt? { (vf, b, True) }
            | NEWLINE vt=version_tail? { (vt[0], vt[1], False) if vt else (None, None, False) }
            | ov=operator_version { ov }

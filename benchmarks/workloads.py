@@ -1,4 +1,4 @@
-"""Deterministic workloads for profiling the single-pass reference parser.
+"""Deterministic workloads for profiling the handwritten PEG parser.
 
 The benchmark pool in :mod:`benchmarks.spec_pool` mixes accepted and rejected
 specs and spans many syntax shapes.  This module slices that pool into the
@@ -11,7 +11,8 @@ as immutable data; there are no file writes or other side effects.
 import re
 
 from benchmarks.spec_pool import SPEC_POOL
-from conda_matchspec_grammar.matchspec import InvalidMatchSpec, _parse_uncached
+from conda_matchspec_grammar.assembly import InvalidMatchSpec
+from conda_matchspec_grammar.parsers.handwritten_peg.parser import _parse_uncached
 
 __all__ = [
     "ACCEPTED_SPECS",

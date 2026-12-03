@@ -6,7 +6,8 @@ from a conda installation. It is skipped when conda is not importable.
 
 import pytest
 
-from conda_matchspec_grammar.matchspec import InvalidMatchSpec, parse_matchspec
+from conda_matchspec_grammar.assembly import InvalidMatchSpec
+from conda_matchspec_grammar.parsers.handwritten_peg import parse_matchspec
 
 try:
     from conda.models.match_spec import _parse_spec_str_v3  # type: ignore[import-not-found]

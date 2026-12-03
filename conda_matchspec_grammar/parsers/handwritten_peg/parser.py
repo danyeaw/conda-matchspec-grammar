@@ -1,4 +1,4 @@
-"""A single-pass MatchSpec parser.
+"""The handwritten, single-pass PEG MatchSpec parser.
 
 The parser implements the MatchSpec syntax from CEP 29:
 https://github.com/conda/ceps/blob/main/cep-0029.md
@@ -18,7 +18,7 @@ The grammar is::
     brackets      -> '[' [ kv ( (',' | ' ')? kv )* ] ']'
 
 :mod:`conda_matchspec_grammar.tokenizer` supplies the token stream used by the
-LALR, regex, and Pegen front ends. This module does not tokenize; it reads raw
+LALR, regex, and Pegen front ends. This parser does not tokenize; it reads raw
 characters directly.
 """
 
@@ -26,7 +26,7 @@ import re
 from functools import lru_cache
 from typing import NoReturn
 
-from .assembly import (
+from ...assembly import (
     NAME_RE,
     InvalidMatchSpec,
     MatchSpec,

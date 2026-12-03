@@ -1,12 +1,12 @@
-"""Semantic actions for the generated fast PEG parser.
+"""Semantic actions for the generated PEG codegen parser.
 
-The generated parser in ``matchspec_fast_peg_parser.py`` calls these functions
-with the values of the children each rule needs. They reproduce the
-parsimonious visitor semantics and call ``assembly.build_matchspec`` for the
-validation and promotion every front end shares.
+The generated parser in ``generated.py`` calls these functions with the values
+of the children each rule needs. They reproduce the parsimonious visitor
+semantics and call ``assembly.build_matchspec`` for the validation and promotion
+every front end shares.
 """
 
-from .assembly import MatchSpec, build_matchspec
+from ...assembly import MatchSpec, build_matchspec
 
 
 def _unquote(raw: str) -> str:

@@ -2,7 +2,8 @@ from typing import Any
 
 import pytest
 
-from conda_matchspec_grammar.matchspec import InvalidMatchSpec, parse_matchspec
+from conda_matchspec_grammar.assembly import InvalidMatchSpec
+from conda_matchspec_grammar.parsers.handwritten_peg import parse_matchspec
 from tests.spec_cases import ACCEPT_FILES, REJECT_FILES, load_specs
 
 SPACED_OP = "whitespace between a version operator and its version is not supported"

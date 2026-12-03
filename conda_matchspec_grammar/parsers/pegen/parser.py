@@ -1,7 +1,7 @@
-"""A Pegen front end for MatchSpec, using ``matchspec.pegen``.
+"""A Pegen front end for MatchSpec, using ``grammar.pegen``.
 
 The grammar is compiled ahead of time into the ``GeneratedParser`` class in
-``matchspec_parser.py``. Every terminal is supplied by
+``generated.py``. Every terminal is supplied by
 :class:`MatchSpecTokenizer`, which presents the tokens from
 :func:`conda_matchspec_grammar.tokenizer.tokenize` to Pegen's parser: text
 becomes ``NAME``, whitespace becomes ``NEWLINE``, quoted strings become
@@ -10,8 +10,8 @@ the literal punctuation. Whitespace is never skipped, so the grammar keeps
 MatchSpec's meaning for spaces.
 
 The grammar's actions call the helpers in
-:mod:`conda_matchspec_grammar.pegen_support`, which collect the same raw pieces
-as the other front ends and hand them to
+:mod:`conda_matchspec_grammar.parsers.pegen.actions`, which collect the same raw
+pieces as the other front ends and hand them to
 :func:`conda_matchspec_grammar.assembly.build_matchspec`.
 """
 
@@ -19,10 +19,10 @@ import token
 from functools import lru_cache
 from tokenize import TokenInfo
 
-from .assembly import InvalidMatchSpec, MatchSpec
-from .matchspec_parser import GeneratedParser
-from .pegen_support import ParsedMatchSpec, build as build_matchspec
-from .tokenizer import STRING, TEXT, WS, Token, tokenize
+from ...assembly import InvalidMatchSpec, MatchSpec
+from .generated import GeneratedParser
+from .actions import ParsedMatchSpec, build as build_matchspec
+from ...tokenizer import STRING, TEXT, WS, Token, tokenize
 
 
 def _position(source: str, offset: int) -> tuple[int, int]:

@@ -1,15 +1,14 @@
-"""Unit and integration tests for the Lark MatchSpec front end."""
+"""Unit and integration tests for the custom-lexer Lark MatchSpec front end."""
 
 import pytest
 
-from conda_matchspec_grammar.assembly import MatchSpec
-from conda_matchspec_grammar.lark_parser import (
+from conda_matchspec_grammar.assembly import InvalidMatchSpec, MatchSpec
+from conda_matchspec_grammar.parsers.lark_custom_lexer.parser import (
     MatchSpecLexer,
     _parser,
     parse_matchspec,
     parse_tree,
 )
-from conda_matchspec_grammar.matchspec import InvalidMatchSpec
 
 
 def lex(spec: str) -> list:

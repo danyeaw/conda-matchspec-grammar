@@ -1,9 +1,10 @@
 """Shared MatchSpec assembly used by every parser front end.
 
-The single-pass parser in :mod:`conda_matchspec_grammar.matchspec`, the
-Lark front ends, the regex front end, and the parsimonious and TatSu PEG front
-ends all collect the same raw pieces: an optional channel, a package name, an
-optional positional version and build, and a list of ``[key=value]`` pairs.
+The handwritten PEG parser in
+:mod:`conda_matchspec_grammar.parsers.handwritten_peg`, the Lark front ends, the
+regex front end, and the parsimonious and TatSu PEG front ends all collect the
+same raw pieces: an optional channel, a package name, an optional positional
+version and build, and a list of ``[key=value]`` pairs.
 This module validates those pieces, applies the fuzzy ``=`` promotion, and
 moves bracket ``channel``, ``subdir``, ``version``, and ``build`` pairs into the
 named-tuple fields. Every front end calls this module, so their validation and

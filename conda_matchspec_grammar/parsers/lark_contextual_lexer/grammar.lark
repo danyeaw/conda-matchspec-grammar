@@ -1,8 +1,9 @@
-// Pure Lark grammar for conda's MatchSpec, built with parser="lalr".
+// Lark grammar for conda's MatchSpec, built with parser="lalr" and Lark's
+// generated contextual lexer.
 //
 // Every terminal here is a real string or regular expression. There is no
 // custom lexer and no token-stream rewriting. Three terminals do the work the
-// hybrid lexer did in Python:
+// custom lexer does in Python:
 //
 // - COMMENT eats a trailing "# ..." comment, including the whitespace before
 //   it, so no stray whitespace token survives to end of input.
@@ -15,8 +16,8 @@
 // Whitespace is a real token because MatchSpec gives it meaning (`foo ==1.2.*`
 // is accepted while `foo == 1.2.*` is not). Do not add %ignore WS.
 //
-// Channel atoms are limited to TEXT, SLASH, and STRING. The single-pass
-// reference parser joins any token run before "::", so channels containing
+// Channel atoms are limited to TEXT, SLASH, and STRING. The handwritten PEG
+// parser joins any token run before "::", so channels containing
 // operators or brackets (for example `a=1::pkg`) parse there but not here.
 
 COMMENT.3: /[ \t\r\n]*#[\s\S]*/
@@ -59,7 +60,8 @@ package: TEXT version_opt
 
 // A bare "=" after the name is the fuzzy separator. Whitespace introduces a
 // version that may itself start with "=", while a directly attached version can
-// only start with one of version_start's operators, as in matchspec.py.
+// only start with one of version_start's operators, as in the handwritten PEG
+// parser.
 version_opt: OP_EQ version_field build_opt -> fuzzy_version
            | WS version_tail                 -> spaced_version
            | operator_version                -> direct_version
@@ -74,7 +76,7 @@ version_tail: version_field build_opt
 
 version_field: OP_EQ? field_atom+
 
-// The optional WS after a build field consumes the whitespace the hybrid lexer
+// The optional WS after a build field consumes the whitespace the custom lexer
 // dropped before the bracket section. An empty build_tail consumes the same
 // whitespace when there is no build.
 build_opt: OP_EQ build_field WS? -> eq_build
