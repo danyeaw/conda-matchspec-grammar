@@ -2,7 +2,8 @@
 
 The handwritten PEG, regex, parsimonious, TatSu, Pegen, and PEG codegen front
 ends cache parse results, so the benchmarks call their private
-``_parse_uncached`` functions instead of the public wrappers.
+``_parse_uncached`` functions instead of the public wrappers. The py-rattler
+front end does not cache, so its public wrapper is used directly.
 """
 
 from conda_matchspec_grammar.parsers.handwritten_peg.parser import (
@@ -23,6 +24,7 @@ from conda_matchspec_grammar.parsers.peg_codegen.parser import (
 from conda_matchspec_grammar.parsers.pegen.parser import (
     _parse_uncached as parse_pegen,
 )
+from conda_matchspec_grammar.parsers.rattler import parse_matchspec as parse_rattler
 from conda_matchspec_grammar.parsers.regex.parser import _parse_uncached as parse_regex
 from conda_matchspec_grammar.parsers.tatsu.parser import _parse_uncached as parse_tatsu
 
@@ -34,5 +36,6 @@ PARSERS = {
     "lark_contextual_lexer": parse_lark_contextual_lexer,
     "parsimonious": parse_parsimonious,
     "pegen": parse_pegen,
+    "rattler": parse_rattler,
     "tatsu": parse_tatsu,
 }

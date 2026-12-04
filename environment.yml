@@ -9,5 +9,6 @@ dependencies:
   - parsimonious
   - tatsu
   - pegen
+  - py-rattler
   - mypy
   - pytest-benchmark

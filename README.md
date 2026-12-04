@@ -1,9 +1,9 @@
 ## conda MatchSpec grammar
 
 [CEP 29](https://conda.org/learn/ceps/cep-0029) defines conda's
-MatchSpec syntax. This repository contains eight parsers that share one
-normalization layer, with one directory per parser under
-`conda_matchspec_grammar/parsers/`:
+MatchSpec syntax. This repository contains nine parsers under
+`conda_matchspec_grammar/parsers/`. They return the same `MatchSpec`, and eight
+share one normalization layer:
 
 | Parser | Front end | Grammar / source | Notes |
 | --- | --- | --- | --- |
@@ -15,13 +15,14 @@ normalization layer, with one directory per parser under
 | `tatsu` | Scannerless PEG, packrat | `grammar.tatsu` | Compiled by TatSu |
 | `pegen` | Token-level PEG | `grammar.pegen` (compiled to `generated.py`) | Generated ahead of time with `python -m pegen` |
 | `peg_codegen` | Scannerless PEG, generated | `generated.py` (from `parsimonious/grammar.peg`) | No parser-library dependency |
+| `rattler` | py-rattler wrapper | `parser.py` | Returns rattler's normalized fields |
 
 Two shared modules sit beside the parser directories. `tokenizer.py` is the
 lexer used by the custom-lexer Lark, regex, and Pegen front ends.
 `assembly.py` holds the field validation, fuzzy `=` promotion, channel/subdir
-split, and bracket promotion that all eight parsers use.
+split, and bracket promotion that the other eight parsers use.
 
-All eight return the same `MatchSpec` named tuple. Version expressions stay
+All nine return the same `MatchSpec` named tuple. Version expressions stay
 uninterpreted strings, and `[key=value]` pairs other than `channel`, `subdir`,
 `version`, and `build` stay in `brackets`.
 
@@ -234,15 +235,16 @@ from conda_matchspec_grammar.parsers.lark_custom_lexer import parse_matchspec
 from conda_matchspec_grammar.parsers.parsimonious import parse_matchspec
 from conda_matchspec_grammar.parsers.peg_codegen import parse_matchspec
 from conda_matchspec_grammar.parsers.pegen import parse_matchspec
+from conda_matchspec_grammar.parsers.rattler import parse_matchspec
 from conda_matchspec_grammar.parsers.regex import parse_matchspec
 from conda_matchspec_grammar.parsers.tatsu import parse_matchspec
 ```
 
-All eight raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid
+All nine raise `conda_matchspec_grammar.assembly.InvalidMatchSpec` for invalid
 input. The handwritten PEG parser shows the Python-style location and caret line
 first, then the headline, a cause sentence, and `(hint_code)` next steps. It adds
-parser-level guidance; the other seven do not. Validation guidance from
-`assembly.py` applies to all eight.
+parser-level guidance; the other eight do not. Validation guidance from
+`assembly.py` applies to the other eight parsers.
 
 ### Tests
 
@@ -267,8 +269,9 @@ freshness, and generated-file freshness.
 ### Benchmarks
 
 `benchmarks/` builds one deterministic, de-duplicated pool from the corpus, the
-negative cases, all four data files, and 500 generated specs. Run the
-correctness guard and the comparison table with:
+negative cases, all four data files, and 500 generated specs. The correctness
+guard compares the eight assembly-based parsers; the timings cover all nine. Run
+both with:
 
 ```text
 pytest benchmarks
@@ -281,7 +284,7 @@ pytest benchmarks -m benchmark --benchmark-only
 ```
 
 `--benchmark-only` skips the correctness guard, so run `pytest benchmarks` when
-you want the eight-way comparison and the timings in one pass.
+you want the nine-way comparison and the timings in one pass.
 
 Add `--benchmark-json=.benchmark/results.json` (ignored by git) to keep the raw
 results. The custom-lexer Lark front end includes a one-time grammar

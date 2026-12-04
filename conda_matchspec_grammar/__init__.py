@@ -1,6 +1,6 @@
 """MatchSpec parsers for CEP 29.
 
-Eight front ends share the assembly rules in
+Nine front ends return the shared ``MatchSpec`` type defined in
 :mod:`conda_matchspec_grammar.assembly`. Each parser lives in its own package
 under :mod:`conda_matchspec_grammar.parsers`:
 
@@ -20,7 +20,9 @@ under :mod:`conda_matchspec_grammar.parsers`:
   ``pegen`` in ``generated.py``;
 - :mod:`conda_matchspec_grammar.parsers.peg_codegen` drives ``generated.py``, a
   scannerless parser generated from the parsimonious grammar with no
-  parser-library dependency.
+  parser-library dependency;
+- :mod:`conda_matchspec_grammar.parsers.rattler` wraps py-rattler's
+  ``MatchSpec`` and returns rattler's normalized fields.
 
 Importing this package does not build a parser or import optional parser
 libraries.
